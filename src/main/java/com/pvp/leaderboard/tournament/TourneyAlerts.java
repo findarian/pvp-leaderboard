@@ -7,26 +7,28 @@ import lombok.*;
 
 /**
  * The tournament box's pairings and start reminders, each also a chat line: each round's pairing, and 15 and 5 minutes
- * before each listed event starts, whether the player is registered and the world to meet on. While registration is open
+ * before each listed event starts by the server's time, whether the player is registered and the world to meet on. A
+ * reminder's box reads its lines when it shows: the minutes left then, or none once that event's next reminder was
+ * given, it started or left the list, or what the box says about the player no longer holds. While registration is open
  * the not-registered box offers Register; the server's answer to a press turns that box into the registered text, a
  * refusal closes it. The event list is asked once per login.
  */
 @RequiredArgsConstructor
 public final class TourneyAlerts implements TournamentEventListener
 {
-    /** Shows a box: a pairing or a reminder, its first line the title. */
+    /** Shows a box, its first line the title. */
     public interface Boxes
     {
+        /** A round's pairing ({@code pairing}) or a box whose lines never change. */
         void show(boolean pairing, String... lines);
 
-        /** A reminder with Register for {@code tournamentId}; a press runs {@code register}. */
-        default void offer(String tournamentId, Runnable register, String... lines)
-        {
-            show(false, lines);
-        }
+        /** A reminder for {@code tournamentId}, its lines read each time it starts to show ({@code null}: it is dropped);
+         *  with {@code register} it offers Register, a press running it. */
+        void remind(String tournamentId, Runnable register, Supplier<String[]> lines);
 
-        /** The box whose Register was pressed for {@code tournamentId} shows {@code lines}; with none it closes. */
-        default void answer(String tournamentId, String... lines)
+        /** The box whose Register was pressed for {@code tournamentId} gives way to one with {@code lines}, read when it
+         *  shows; {@code null} closes it. */
+        default void answer(String tournamentId, Supplier<String[]> lines)
         {
         }
     }
@@ -82,6 +84,9 @@ public final class TourneyAlerts implements TournamentEventListener
     public void onCancelled(String tournamentId, String reason)
     {
         for (int m : MARKS) done.add(tournamentId + " " + m);
+        List<Tourney> left = new ArrayList<>(events);
+        left.removeIf(t -> t.tournamentId.equals(tournamentId));
+        events = left;
     }
 
     @Override
@@ -89,7 +94,10 @@ public final class TourneyAlerts implements TournamentEventListener
     {
         if (s.seriesId.equals(series)) return;
         series = s.seriesId;
-        alert(true, "Round " + s.round, "Opponent: " + s.opponentName, "World " + s.worldLabel().replace("W", ""));
+        String[] lines = {"Round " + s.round, "Opponent: " + s.opponentName, "World " + s.worldLabel().replace("W", "")};
+        String text = String.join(". ", lines);
+        boxes.show(true, lines);
+        chat.accept(text);
     }
 
     /** The server registered the player: the box pressed for that event says so. */
@@ -99,7 +107,7 @@ public final class TourneyAlerts implements TournamentEventListener
         Tourney t = pressed;
         if (t == null || !t.tournamentId.equals(tournament.tournamentId)) return;
         pressed = null;
-        boxes.answer(t.tournamentId, head(pressedMark) + "registered", meet(t));
+        boxes.answer(t.tournamentId, lines(t.tournamentId, pressedMark, true, false, true));
     }
 
     /** The server refused the pressed registration: its box closes. */
@@ -109,10 +117,10 @@ public final class TourneyAlerts implements TournamentEventListener
         Tourney t = pressed;
         if (t == null || !"tournament/register".equals(cmd)) return;
         pressed = null;
-        boxes.answer(t.tournamentId);
+        boxes.answer(t.tournamentId, null);
     }
 
-    /** Each game tick: the reminders due, within a minute of their mark. */
+    /** Each game tick: the reminders due by the server's time, within a minute of their mark. */
     public void tick()
     {
         long now = nowMs.getAsLong();
@@ -122,17 +130,18 @@ public final class TourneyAlerts implements TournamentEventListener
             {
                 long due = t.startsAt * 1000L - m * 60_000L;
                 if (t.startsAt <= 0 || t.isRunning() || now < due || now >= due + 60_000L || !done.add(t.tournamentId + " " + m)) continue;
-                if ("registered".equals(Tourney.statusIn(t, regs))) alert(false, head(m) + "registered", meet(t));
-                else if (t.isRegOpen()) offer(t, m);
-                else alert(false, head(m) + "NOT registered", JOIN);
+                boolean registered = "registered".equals(Tourney.statusIn(t, regs)), offer = !registered && t.isRegOpen();
+                String title = head(m) + (registered ? "registered" : "NOT registered");
+                boxes.remind(t.tournamentId, offer ? () -> press(t, m) : null, lines(t.tournamentId, m, registered, offer, false));
+                chat.accept(title + ". " + (registered ? meet(t) : JOIN));
             }
         }
     }
 
     /** "Tournament starts in 15 minutes, you are ". */
-    private static String head(int m)
+    private static String head(long m)
     {
-        return "Tournament starts in " + m + " minutes, you are ";
+        return "Tournament starts in " + m + (m == 1 ? " minute" : " minutes") + ", you are ";
     }
 
     /** The world everyone meets on before the start: 578, or 345 for a DMM event. */
@@ -141,20 +150,34 @@ public final class TourneyAlerts implements TournamentEventListener
         return "Meet world " + ("dmm".equals(t.category) ? 345 : 578) + " for the tournament";
     }
 
-    /** The box and its chat line. */
-    private void alert(boolean pairing, String... lines)
+    /** The lines of event {@code id}'s box from mark {@code m} as they read now: the minutes left, rounded up; none once
+     *  that event's next reminder was given, it started or left the list, or (unless it is a Register press's
+     *  {@code answer}) the player's registration or the open Register changed. */
+    private Supplier<String[]> lines(String id, int m, boolean registered, boolean offer, boolean answer)
     {
-        String text = String.join(". ", lines);
-        boxes.show(pairing, lines);
-        chat.accept(text);
+        return () ->
+        {
+            Tourney t = listed(id);
+            long left = t == null ? 0 : t.startsAt * 1000L - nowMs.getAsLong();
+            if (left <= 0 || t.isRunning() || later(id, m)
+                || !answer && (registered != "registered".equals(Tourney.statusIn(t, regs)) || offer && !t.isRegOpen())) return null;
+            String head = head((left + 59_999L) / 60_000L);
+            return registered ? new String[]{head + "registered", meet(t)} : new String[]{head + "NOT registered", offer ? JOIN_HERE : JOIN};
+        };
     }
 
-    /** The not-registered box with Register, and its chat line with the way to join. */
-    private void offer(Tourney t, int m)
+    /** Event {@code id} in the last list; {@code null} when it is not there. */
+    private Tourney listed(String id)
     {
-        String title = head(m) + "NOT registered";
-        boxes.offer(t.tournamentId, () -> press(t, m), title, JOIN_HERE);
-        chat.accept(title + ". " + JOIN);
+        for (Tourney t : events) if (t.tournamentId.equals(id)) return t;
+        return null;
+    }
+
+    /** A reminder of event {@code id} later than mark {@code m} was given. */
+    private boolean later(String id, int m)
+    {
+        for (int k : MARKS) if (k < m && done.contains(id + " " + k)) return true;
+        return false;
     }
 
     /** A box's Register: that event's sign-up, its answer awaited. */

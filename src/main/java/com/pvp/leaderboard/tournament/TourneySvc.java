@@ -24,12 +24,31 @@ public class TourneySvc
     private long seq = -1;
     /** A re-subscribe was sent since the last full frame. */
     private boolean resent;
+    /** The PC clock and its elapsed-time counter, in ms. */
+    private final LongSupplier wall, mono;
+    /** The server's time minus the elapsed-time counter, from the last event list; {@code Long.MIN_VALUE} before one. */
+    private volatile long offset = Long.MIN_VALUE;
 
     @Inject
     public TourneySvc(SocketMgr socket, SocketBus bus)
     {
+        this(socket, bus, System::currentTimeMillis, () -> System.nanoTime() / 1_000_000L);
+    }
+
+    TourneySvc(SocketMgr socket, SocketBus bus, LongSupplier wall, LongSupplier mono)
+    {
         this.socket = socket;
         this.bus = bus;
+        this.wall = wall;
+        this.mono = mono;
+    }
+
+    /** The server's time in ms: the last event list's {@code now} run on by the elapsed-time counter; the PC clock
+     *  before the first list. */
+    public long nowMs()
+    {
+        long o = offset;
+        return o == Long.MIN_VALUE ? wall.getAsLong() : mono.getAsLong() + o;
     }
 
     public void addListener(TournamentEventListener listener)
@@ -218,6 +237,11 @@ public class TourneySvc
     // ---- inbound ----
     private void handleList(JsonObject d)
     {
+        long now = optLong(d, "now", 0L);
+        if (now > 0)
+        {
+            offset = now * 1000L - mono.getAsLong();
+        }
         List<Tourney> rows = Tourney.listOf(optArray(d, "tournaments"));
         fire(l -> l.onTournamentList(rows));
     }

@@ -87,6 +87,10 @@ public class ResultSender
         body.addProperty("client_id", CLIENT_ID);
         body.addProperty("plugin_version", PvpConsts.VERSION);
         body.addProperty("damage_to_opponent", match.getDamageToOpponent());
+        if (match.getDamageFromOpponent() != null)
+        {
+            body.addProperty("damage_from_opponent", match.getDamageFromOpponent());
+        }
 
         // Optional trailing LMS freeze-log fields — omitted entirely for
         // normal fights so the common-case payload is unchanged.

@@ -302,7 +302,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigItem(
 		keyName = "showPairingPopups",
 		name = "Show pairing pop-ups",
-		description = "A box at the top of the game view with the round, your opponent and the world when a tournament round is paired; it waits until a fight ends. The chat message is always sent",
+		description = "A box at the top of the game view with the round, your opponent and the world when a tournament round is paired; it waits until you are out of combat. The chat message is always sent",
 		section = notificationSection,
 		position = 8
 	)
@@ -327,7 +327,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigItem(
 		keyName = "showTournamentReminders",
 		name = "Show tournament reminders",
-		description = "A box 15 and 5 minutes before each listed tournament starts, saying whether you are registered; it waits until a fight ends. The chat message is always sent",
+		description = "A box 15 and 5 minutes before each listed tournament starts, saying whether you are registered; it waits until you are out of combat. The chat message is always sent",
 		section = notificationSection,
 		position = 10
 	)
@@ -566,7 +566,19 @@ public interface PvPLeaderboardConfig extends Config
 	@Range(min = 1, max = 10)
 	default int fightBoxMax()
 	{
-		return 2;
+		return 1;
+	}
+
+	@ConfigItem(
+		keyName = "fightBoxHideUsernames",
+		name = "Hide usernames",
+		description = "Show You and Opponent in place of the names",
+		section = fightBoxSection,
+		position = 2
+	)
+	default boolean fightBoxHideUsernames()
+	{
+		return false;
 	}
 
 	@ConfigItem(
@@ -574,7 +586,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Off-pray",
 		description = "Attacks your target was not praying against",
 		section = fightBoxSection,
-		position = 2
+		position = 3
 	)
 	default boolean fightBoxOffPray()
 	{
@@ -586,7 +598,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Expected damage",
 		description = "Average damage of the attacks, from gear and prayers",
 		section = fightBoxSection,
-		position = 3
+		position = 4
 	)
 	default boolean fightBoxExpectedDamage()
 	{
@@ -598,7 +610,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Damage",
 		description = "Damage dealt",
 		section = fightBoxSection,
-		position = 4
+		position = 5
 	)
 	default boolean fightBoxDamage()
 	{
@@ -610,7 +622,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Magic luck",
 		description = "Magic attacks that hit, against the expected number",
 		section = fightBoxSection,
-		position = 5
+		position = 6
 	)
 	default boolean fightBoxMagicLuck()
 	{
@@ -622,7 +634,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Offensive prayer",
 		description = "Your attacks with the right offensive prayer on",
 		section = fightBoxSection,
-		position = 6
+		position = 7
 	)
 	default boolean fightBoxOffensivePrayer()
 	{
@@ -634,7 +646,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "HP healed",
 		description = "Your hitpoints healed",
 		section = fightBoxSection,
-		position = 7
+		position = 8
 	)
 	default boolean fightBoxHpHealed()
 	{
@@ -646,7 +658,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Hits on robes",
 		description = "Melee and ranged attacks taken while wearing robes",
 		section = fightBoxSection,
-		position = 8
+		position = 9
 	)
 	default boolean fightBoxRobeHits()
 	{
@@ -658,7 +670,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "KO chances",
 		description = "Attacks that could have ended the fight, with the total chance",
 		section = fightBoxSection,
-		position = 9
+		position = 10
 	)
 	default boolean fightBoxKoChances()
 	{
@@ -670,7 +682,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Ghost barrages",
 		description = "Your barrages cast without an animation",
 		section = fightBoxSection,
-		position = 10
+		position = 11
 	)
 	default boolean fightBoxGhostBarrages()
 	{
@@ -682,7 +694,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Always show PvP Leaderboard",
 		description = "Keep the PvP Leaderboard line under the kill streak box and the fight box. Off: it shows for each box's first minute on screen after the client starts",
 		section = fightBoxSection,
-		position = 11
+		position = 12
 	)
 	default boolean alwaysShowPvpLeaderboard()
 	{

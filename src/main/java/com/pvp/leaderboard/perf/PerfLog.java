@@ -31,7 +31,7 @@ final class PerfLog
     PerfLog(boolean lms, IntFunction<int[]> stats)
     {
         this.stats = stats;
-        records.add("L1," + (lms ? 1 : 0));
+        records.add("L2," + (lms ? 1 : 0));
     }
 
     /** {@code tick} counted from the first state's. */

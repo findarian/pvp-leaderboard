@@ -16,10 +16,11 @@ import static java.awt.RenderingHints.*;
 
 /**
  * The tournament box centred at the top of the game view: a round's pairing or a start reminder, one at a time, its
- * first line the title. The frame is 80% opaque and the text solid. A box waits while a fight is in progress, and its
- * time starts once it shows. Don't show this again turns that kind's setting off and Dismiss closes the box, side by
- * side at the bottom right. A reminder offered with Register has it at the bottom left: one press runs it once, drops
- * the button and starts the time again; the answer then gives the box its new lines, or closes it.
+ * first line the title. The frame is 80% opaque and the text solid. A box waits while the player is in combat; each
+ * time it starts to show it reads its lines (a reminder with none is dropped) and its time starts. Don't show this again
+ * turns that kind's setting off and Dismiss closes the box, side by side at the bottom right. A reminder offered with
+ * Register has it at the bottom left: one press runs it once, drops the button and starts the time again; the answer
+ * then gives the box its new lines, or closes it.
  */
 @Slf4j
 public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
@@ -27,25 +28,26 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
     static final int W = 330, PAD = 8, TOP = 22, BTN_H = 22;
     static final String DONT = "Don't show this again", DISMISS = "Dismiss", REGISTER = "Register";
 
-    /** A pairing or a reminder and its lines; a reminder's event, its Register while not pressed, and whether it was
-     *  pressed; once shown, when it showed, its wrapped lines and its size. */
+    /** A pairing or a reminder and where its lines come from; a reminder's event, its Register while not pressed, and
+     *  whether it was pressed; once shown, when it showed, its lines, wrapped, and its size. */
     static final class Box
     {
         final boolean pairing;
         final String event;
-        final String[] lines;
+        final Supplier<String[]> source;
         Runnable register;
         boolean pressed;
         long since;
+        String[] lines;
         List<String> title, body;
         int titleH, h;
 
-        Box(boolean pairing, String event, Runnable register, String[] lines)
+        Box(boolean pairing, String event, Runnable register, Supplier<String[]> source)
         {
             this.pairing = pairing;
             this.event = event;
             this.register = register;
-            this.lines = lines;
+            this.source = source;
         }
     }
 
@@ -71,20 +73,20 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
     @Override
     public synchronized void show(boolean pairing, String... lines)
     {
-        queue.add(new Box(pairing, null, null, lines));
+        queue.add(new Box(pairing, null, null, () -> lines));
     }
 
-    /** Queues a reminder with Register for {@code tournamentId}. */
+    /** Queues a reminder for {@code tournamentId}, with Register when {@code register} is given. */
     @Override
-    public synchronized void offer(String tournamentId, Runnable register, String... lines)
+    public synchronized void remind(String tournamentId, Runnable register, Supplier<String[]> lines)
     {
         queue.add(new Box(false, tournamentId, register, lines));
     }
 
     /** The box whose Register was pressed for {@code tournamentId} gives way to one with {@code lines}, its time from
-     *  when it shows; with no lines it closes. */
+     *  when it shows; {@code null} closes it. */
     @Override
-    public synchronized void answer(String tournamentId, String... lines)
+    public synchronized void answer(String tournamentId, Supplier<String[]> lines)
     {
         Deque<Box> next = new ArrayDeque<>();
         boolean found = false;
@@ -94,7 +96,7 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
             {
                 found = true;
                 if (b == shown) hide();
-                if (lines.length > 0) next.add(new Box(false, null, null, lines));
+                if (lines != null) next.add(new Box(false, null, null, lines));
             }
             else next.add(b);
         }
@@ -137,15 +139,30 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
             b.since = 0;
             b = null;
         }
+        if (b != null && b.since == 0 && !start(b, t)) b = null;
         if (b == null)
         {
             hide();
             return null;
         }
-        if (b.since == 0) b.since = t;
         if (b.title == null) layout(b, g);
         shown = b;
         return paint(g, 0.8f, null, b.h, b.titleH);
+    }
+
+    /** The box starts to show at {@code t} with its lines read now; without any it is dropped. */
+    private synchronized boolean start(Box b, long t)
+    {
+        String[] l = b.source.get();
+        if (l == null)
+        {
+            queue.remove(b);
+            return false;
+        }
+        b.lines = l;
+        b.title = null;
+        b.since = t;
+        return true;
     }
 
     /** A press on Register runs it; one on Don't show this again or Dismiss closes the box. Each is consumed; any other

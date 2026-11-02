@@ -29,10 +29,13 @@ public class FightsPanel extends JPanel
     static final String[] LABELS = {"Off-pray", "Expected damage", "Damage", "Magic luck", "Offensive prayer",
         "HP healed", "Hits on robes", "KO chances", "Ghost barrages"};
     static final String[] SHORT = {"OP", "eD", "D", "M", "P", "HP", "rH", "KO", "GB"};
-    /** Per row: 1 when the higher value is better, -1 when the lower is, 0 when the row is not compared. */
+    /** Per row: 1 when the higher value is better, -1 when the lower is, 0 when the row is not compared by one number
+     *  (Off-pray has its own rule, {@link #offPray}). */
     private static final int[] BETTER = {0, 1, 1, 1, 0, 0, -1, 1, 0};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.ROOT);
     static final Color WIN_BG = new Color(0x2b3a30), LOSS_BG = new Color(0x3c2b2b), WORSE = new Color(0xff6b6b);
+    /** Off-pray's colour on both sides when neither is ahead on one measure without being behind on the other. */
+    static final Color MIXED = new Color(0xffff00);
     /** The width a card's lines fit in: the side panel's 225 px less its padding and the card's. */
     static final int WIDTH = 190;
     /** The least space between a value and its row's label. */
@@ -681,12 +684,45 @@ public class FightsPanel extends JPanel
     }
 
     /** Row {@code i}'s two value colours: green for the better side, red for the worse; none when the row is not
-     *  compared, the two are equal or either cannot be read. */
+     *  compared, the two are equal or either cannot be read. Off-pray: {@link #offPray}. */
     static Color[] tones(int i, String mine, String theirs)
     {
+        if (i == 0) return offPray(mine, theirs);
         double a = score(i, mine), b = score(i, theirs);
         if (BETTER[i] == 0 || Double.isNaN(a) || Double.isNaN(b) || a == b) return new Color[2];
         return (a > b) == (BETTER[i] > 0) ? new Color[]{Ui.GREEN, WORSE} : new Color[]{WORSE, Ui.GREEN};
+    }
+
+    /** Off-pray's two colours from each side's hits and its % as shown: green for the side ahead on at least one and
+     *  behind on neither, red for the other; {@link #MIXED} on both otherwise; none when either cannot be read. */
+    private static Color[] offPray(String mine, String theirs)
+    {
+        int[] a = hits(mine), b = hits(theirs);
+        if (a == null || b == null) return new Color[2];
+        int h = Integer.compare(a[0], b[0]), p = Integer.compare(percent(a), percent(b));
+        if (h >= 0 && p >= 0 && h + p > 0) return new Color[]{Ui.GREEN, WORSE};
+        if (h <= 0 && p <= 0 && h + p < 0) return new Color[]{WORSE, Ui.GREEN};
+        return new Color[]{MIXED, MIXED};
+    }
+
+    /** An off-pray value, "hits/attacks", as its two whole numbers; null when it does not read. */
+    private static int[] hits(String raw)
+    {
+        String[] p = FightMerge.number(raw) ? raw.split("/", -1) : new String[0];
+        try
+        {
+            return p.length == 2 ? new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1])} : null;
+        }
+        catch (NumberFormatException e)
+        {
+            return null;
+        }
+    }
+
+    /** An off-pray value's % as shown: its hits over its attacks, whole, rounded half up; 0 with no attacks. */
+    private static int percent(int[] v)
+    {
+        return v[1] > 0 ? (int) Math.round(v[0] * 100.0 / v[1]) : 0;
     }
 
     /** Row {@code i}'s value as compared: expected damage and damage as numbers, magic hits as the luck % shown,
@@ -721,9 +757,15 @@ public class FightsPanel extends JPanel
         return i == 4 && "-".equals(raw) ? EST : shown(i, raw);
     }
 
-    /** A stored value as shown: magic hits with their luck, KO chances and ghost barrages with their total. */
+    /** A stored value as shown: off-pray with its % ("0/0" with no attacks), magic hits with their luck, KO chances and
+     *  ghost barrages with their total. */
     static String shown(int i, String raw)
     {
+        if (i == 0)
+        {
+            int[] v = hits(raw);
+            return v == null || v[1] == 0 ? raw : raw + " (" + percent(v) + "%)";
+        }
         String[] p = raw.split("/");
         try
         {

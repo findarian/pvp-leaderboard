@@ -16,6 +16,8 @@ public class MatchResult
     private final String fightEndSpellbook;
     private final boolean wasInMulti;
     private final long damageToOpponent;
+    /** The damage taken in the Performance tracker's fight with the opponent; null leaves it out of the body. */
+    private final Long damageFromOpponent;
     private final String clientUniqueId;
 
     /**
@@ -41,8 +43,8 @@ public class MatchResult
 
     private final boolean bountyHunter;
 
-    /** The fight's performance stats ({@code pf_v}, {@code pf_op} .. {@code pf_gb}, {@code pf_log}, in order), or
-     *  {@code null} when none were tracked; appended last. */
+    /** The fight's performance stats ({@code pf_v}, {@code pf_op} .. {@code pf_gb}, {@code pf_oed}, {@code pf_log}, in
+     *  order), or {@code null} when none were tracked; appended last. */
     private final java.util.Map<String, String> perf;
 
     /** {@code left}, {@code logout} or {@code opponent_left} for a tournament match ended without a death; {@code null}

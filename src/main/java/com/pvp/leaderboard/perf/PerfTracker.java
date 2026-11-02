@@ -24,6 +24,7 @@
  */
 package com.pvp.leaderboard.perf;
 
+import com.pvp.leaderboard.game.FightMonitor;
 import com.pvp.leaderboard.game.KitRouter;
 import java.util.*;
 import java.util.function.*;
@@ -52,7 +53,7 @@ import net.runelite.client.game.ItemStats;
  *  plugin hooks. */
 @Slf4j
 @Singleton
-public class PerfTracker
+public class PerfTracker implements FightMonitor.PerfSink
 {
     /** Ticks (21 s) without an attack or hit after which a fight ends as Partial; within them the same opponent's
      *  next attack or hit continues it. */
@@ -64,6 +65,9 @@ public class PerfTracker
         HitsplatID.POISON, HitsplatID.VENOM, HitsplatID.BURN));
     private static final Set<Integer> NOT_HITS = new HashSet<>(Arrays.asList(HitsplatID.HEAL, HitsplatID.POISON,
         HitsplatID.VENOM, HitsplatID.BURN, HitsplatID.DISEASE));
+    /** Damage no player owns: on an opponent it counts as the local player's. */
+    private static final Set<Integer> UNOWNED = new HashSet<>(Arrays.asList(HitsplatID.POISON, HitsplatID.VENOM,
+        HitsplatID.BURN));
     private static final Skill[] LEVELS = {Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED, Skill.MAGIC};
 
     private final Client client;
@@ -124,7 +128,9 @@ public class PerfTracker
         }
     }
 
-    /** A hitsplat on an opponent or on the local player: damage dealt, and a hit to match to an attack. */
+    /** A hitsplat on an opponent or on the local player: damage dealt, and a hit to match to an attack. On an opponent
+     *  only the local player's own hitsplats and {@link #UNOWNED} damage count, and the delayed hit of the local
+     *  player's ancient godsword special ({@link PerfFight#sacrifice}), which matches no attack. */
     public synchronized void onHit(HitsplatApplied e)
     {
         try
@@ -137,6 +143,15 @@ public class PerfTracker
             if (!onMe && f == null) return;
             int type = e.getHitsplat().getHitsplatType(), amount = e.getHitsplat().getAmount(), tick = client.getTickCount();
             if (amount > 0 && !DAMAGE.contains(type)) return;
+            if (!onMe && !UNOWNED.contains(type) && !FightMonitor.isOwnHitsplat(type, e.getHitsplat().isMine()))
+            {
+                if (f.sacrifice(tick, amount))
+                {
+                    f.me.dealt += amount;
+                    f.lastTick = tick;
+                }
+                return;
+            }
             if (f != null)
             {
                 (onMe ? f.them : f.me).dealt += amount;
@@ -249,6 +264,7 @@ public class PerfTracker
     }
 
     /** The same, with the fight's style (its bucket). */
+    @Override
     public synchronized Map<String, String> finish(String opponent, String result, String style)
     {
         try
@@ -262,6 +278,15 @@ public class PerfTracker
         {
             return null;
         }
+    }
+
+    /** The damage taken in the open fight with {@code opponent}: each damage hitsplat on the local player while that
+     *  fight was the only one open; null without that fight or an attack in it. */
+    @Override
+    public synchronized Long taken(String opponent)
+    {
+        PerfFight f = fights.get(opponent);
+        return f == null || f.me.attacks + f.them.attacks == 0 ? null : (long) f.them.dealt;
     }
 
     /** Logout or shutdown: open fights are kept as Partial. */

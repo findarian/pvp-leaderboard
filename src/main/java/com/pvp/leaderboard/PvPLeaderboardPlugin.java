@@ -185,6 +185,8 @@ public class PvPLeaderboardPlugin extends Plugin
 	/** The tournament box and what it says: each round's pairing and the start reminders. */
 	private TourneyPopup tourneyPopup;
 	private TourneyAlerts alerts;
+	/** The player's last own hit, which holds the tournament box beside a fight with a player. */
+	private final HitClock hits = new HitClock(() -> System.nanoTime() / 1_000_000L);
 
 	/** The pop-ups' buttons: the ban warning's OK, then the tournament box's. */
 	private final MouseAdapter popupMouse = new MouseAdapter()
@@ -351,11 +353,11 @@ public class PvPLeaderboardPlugin extends Plugin
 		overlayManager.add(warnOverlay);
 		warnOverlay.setOnDismiss(() -> configManager.unsetConfiguration(
 			FightMonitor.CONFIG_GROUP, FightMonitor.LMS_WARN_KEY));
-		// The tournament box: never shown during a fight; every pairing and reminder is also a chat line. A reminder's
-		// Register signs up as the Events tab does and opens the side panel on Events.
-		tourneyPopup = new TourneyPopup(client, config, configManager, fightMonitor::isInCombat, System::currentTimeMillis);
+		// The tournament box: never shown in combat; every pairing and reminder is also a chat line, the reminders timed by
+		// the server's clock. A reminder's Register signs up as the Events tab does and opens the side panel on Events.
+		tourneyPopup = new TourneyPopup(client, config, configManager, () -> fightMonitor.isInCombat() || hits.recent(), System::currentTimeMillis);
 		overlayManager.add(tourneyPopup);
-		alerts = new TourneyAlerts(tourneySvc, tourneyPopup, this::chat, System::currentTimeMillis, this::registerFromBox);
+		alerts = new TourneyAlerts(tourneySvc, tourneyPopup, this::chat, tourneySvc::nowMs, this::registerFromBox);
 		tourneySvc.addListener(alerts);
 		mouseManager.registerMouseListener(popupMouse);
 
@@ -381,7 +383,8 @@ public class PvPLeaderboardPlugin extends Plugin
 		// The movable kill-streak box. Config-gated inside the
 		// overlay. Each fight feeds the streak tracker, then the side panel's
 		// streak line; the panel exists from here on and is never nulled.
-		streakBoxOnOnce();
+		setOnce("killStreakBoxOnDone", "showKillStreakBox", "true");
+		setOnce("fightBoxOneDone", "fightBoxMax", "1");
 		overlayManager.add(winStreakOverlay);
 		overlayManager.add(fightBoxOverlay);
 		dashPanel.setWinStreakTracker(winStreakTracker);
@@ -392,9 +395,9 @@ public class PvPLeaderboardPlugin extends Plugin
 		});
 		// The side panel's own rating rows follow the post-fight profile refresh.
 		fightMonitor.setProfileRefreshSink(dashPanel::refreshOwn);
-		// Each finished fight's performance stats ride with its result; the Performance tab lists them, with the ranks
-		// read right after it.
-		fightMonitor.setPerfSink(perfTracker::finish);
+		// Each finished fight's performance stats and damage taken ride with its result; the Performance tab lists
+		// them, with the ranks read right after it.
+		fightMonitor.setPerfSink(perfTracker);
 		perfTracker.setHold(fightMonitor::holds);
 		fightMonitor.setRankSink(fightLog::rank);
 		// The stored fights, read once off the client thread; the post-fight lookup's row adds the rating change.
@@ -532,13 +535,13 @@ public class PvPLeaderboardPlugin extends Plugin
 		}
 	}
 
-	/** Turns "Always show kill streak box" on once per profile; a later choice is kept. */
-	private void streakBoxOnOnce()
+	/** Sets {@code key} to {@code value} once per profile, recorded by {@code marker}; a later choice is kept. */
+	private void setOnce(String marker, String key, String value)
 	{
-		if (configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "killStreakBoxOnDone") == null)
+		if (configManager.getConfiguration(FightMonitor.CONFIG_GROUP, marker) == null)
 		{
-			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "showKillStreakBox", "true");
-			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "killStreakBoxOnDone", "true");
+			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, key, value);
+			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, marker, "true");
 		}
 	}
 
@@ -820,6 +823,7 @@ public class PvPLeaderboardPlugin extends Plugin
 	@Subscribe
 	public void onHitsplatApplied(HitsplatApplied hitsplatApplied)
 	{
+		hits.onHit(hitsplatApplied);
 		fightMonitor.handleHit(hitsplatApplied);
 		perfTracker.onHit(hitsplatApplied);
 	}
@@ -910,7 +914,8 @@ public class PvPLeaderboardPlugin extends Plugin
 				openTourneys();
 			}
 		}, () -> config.gearAutoOpenPanel());
-		reporter.addViewListener(card::render);
+		// The card's countdown reads the server's clock; the reporter's send timers keep the PC's.
+		reporter.addViewListener(v -> card.render(new GearReporter.View(v.event, v.kit, v.diff, v.inCombat, v.atArena, tourneySvc.nowMs())));
 		dashPanel.setTournamentGearCard(card);
 		// A Swing Timer repeats by default.
 		gearTicker = new Timer(1000, e -> reporter.tick());

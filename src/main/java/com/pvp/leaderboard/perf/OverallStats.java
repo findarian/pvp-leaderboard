@@ -86,13 +86,14 @@ final class OverallStats
         return out;
     }
 
-    /** {@code side}'s stats in the card's own form, for its colours ({@link FightsPanel#tones}): the averages as shown,
-     *  magic hits as their sums, hits on robes as the percentage shown over 100, KO chances as the count and the
-     *  percentage shown; "-" for the rest. */
+    /** {@code side}'s stats in the card's own form, for its colours ({@link FightsPanel#tones}): off-pray as its summed
+     *  hits over its summed attacks, the averages as shown, magic hits as their sums, hits on robes as the percentage
+     *  shown over 100, KO chances as the count and the percentage shown; "-" for the rest. */
     String[] compared(int side)
     {
         String[] s = shown(side), out = new String[9];
         Arrays.fill(out, "-");
+        if (!"-".equals(s[0])) out[0] = Math.round(sum[side][0][0]) + "/" + Math.round(sum[side][0][2]);
         out[1] = s[1];
         out[2] = s[2];
         if (!"-".equals(s[3])) out[3] = magic(sum[side][3]);

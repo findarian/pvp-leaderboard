@@ -48,6 +48,8 @@ final class PerfFight
         SpotanimID.STAFF_OF_LIGHT_SPECIAL_START, SpotanimID.STAFF_OF_LIGHT_SPECIAL_EXTRA,
         SpotanimID.STAFF_OF_BALANCE_SPECIAL_START, SpotanimID.STAFF_OF_BALANCE_SPECIAL_EXTRA};
     private static final String[] BUILDS = {"max_med", "zerker", "pure"};
+    /** An ancient godsword special's delayed hit: the ticks after the special's own hitsplat, the most it deals. */
+    private static final int SACRIFICE_TICKS = 8, SACRIFICE_MAX = 25;
 
     final String opponent;
     final int world;
@@ -63,6 +65,8 @@ final class PerfFight
     private final IntFunction<int[]> stats;
     private final PerfLog log;
     private final List<Pending> pending = new ArrayList<>();
+    /** The ticks the delayed hits of the local player's landed ancient godsword specials are due on. */
+    private final List<Integer> sacrifices = new ArrayList<>();
     private int prevHp, ghostTick = -1;
 
     /** {@code defLevel}: the local defence level the build or the loadout is read from. */
@@ -214,6 +218,15 @@ final class PerfFight
         prevHp = current;
     }
 
+    /** Whether a hitsplat of {@code amount} on the opponent on {@code tick}, not the local player's own, is the delayed
+     *  hit of the local player's ancient godsword special: at most 25, 8 ticks after the special's own hitsplat, one
+     *  per special. */
+    boolean sacrifice(int tick, int amount)
+    {
+        sacrifices.removeIf(t -> t < tick);
+        return amount >= 1 && amount <= SACRIFICE_MAX && sacrifices.remove(Integer.valueOf(tick));
+    }
+
     /** Matches the hitsplats of tick {@code now - 1} (on the opponent, and on the local player when this is the only
      *  fight and {@code startHp}, the local player's hitpoints at that tick's start, is known) to the attacks waiting
      *  for them, and adds each landed attack's KO chance. */
@@ -314,6 +327,7 @@ final class PerfFight
                     }
                     int before = PerfCalc.hpBefore(ratio, scale, 99, e.dmg + dmg);
                     e.landed(n, dmg, tick, PerfCalc.hpBefore(ratio, scale, 99, dmg), before > 0 ? before : null);
+                    if (e.anim == Anim.MELEE_ANCIENT_GODSWORD_SPEC && dmg > 0) sacrifices.add(tick + SACRIFICE_TICKS);
                 }
                 else
                 {
@@ -372,7 +386,8 @@ final class PerfFight
     }
 
     /** The stats sent with the match, in the body's order: the version, the build when the fight has one, the eight,
-     *  and the log, packed, when its text kept its bounds; null when no attack was seen. */
+     *  the opponent's expected damage, and the log, packed, when its text kept its bounds; null when no attack was
+     *  seen. */
     Map<String, String> values()
     {
         if (me.attacks + them.attacks == 0) return null;
@@ -385,6 +400,7 @@ final class PerfFight
         {
             if (keys[i] != null) v.put(keys[i], s[i]);
         }
+        v.put("pf_oed", stats(false)[1]);
         String text = log.text();
         if (text != null) v.put("pf_log", PerfLog.pack(text));
         return v;
@@ -519,7 +535,8 @@ final class PerfFight
         @Override
         public String toString()
         {
-            if (ours) return "A," + rel + "," + anim.name() + "," + stacks + "," + (success ? 1 : 0) + "," + matched;
+            if (ours) return "A," + rel + "," + anim.name() + "," + stacks + "," + (success ? 1 : 0) + "," + matched + ","
+                + (matched > 0 ? dmg : "");
             Integer heal = heal();
             return "H," + rel + "," + (matched > 0 ? dmg + "," + hpBefore : ",") + "," + (heal == null ? "" : heal) + ","
                 + procs;

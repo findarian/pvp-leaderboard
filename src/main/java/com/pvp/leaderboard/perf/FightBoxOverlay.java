@@ -14,12 +14,13 @@ import net.runelite.client.ui.overlay.*;
 import net.runelite.client.ui.overlay.components.*;
 import net.runelite.client.ui.overlay.components.TextComponent;
 
-/** Each live fight in a box of its own below the kill streak box: both names, then the chosen rows with the values and
- *  colours of the fight's card; a row's full name where it fits the box, else its short one. */
+/** Each live fight in a box of its own below the kill streak box: both names (You and Opponent with Hide usernames), then
+ *  the chosen rows with the values and colours of the fight's card; a row's full name where it fits the box, else its
+ *  short one. */
 @Singleton
 public class FightBoxOverlay extends OverlayPanel
 {
-    static final int MAX = 10, WIDTH = 160, BORDER = 2, GAP = 3;
+    static final int MAX = 10, WIDTH = 183, BORDER = 2, GAP = 3;
     private final Client client;
     private final PvPLeaderboardConfig config;
     private final PerfTracker tracker;
@@ -67,13 +68,15 @@ public class FightBoxOverlay extends OverlayPanel
             boolean[] on = {config.fightBoxOffPray(), config.fightBoxExpectedDamage(), config.fightBoxDamage(),
                 config.fightBoxMagicLuck(), config.fightBoxOffensivePrayer(), config.fightBoxHpHealed(),
                 config.fightBoxRobeHits(), config.fightBoxKoChances(), config.fightBoxGhostBarrages()};
+            boolean hide = config.fightBoxHideUsernames();
+            String you = hide ? "You" : self;
             g.setFont(FontManager.getRunescapeSmallFont());
             FontMetrics fm = g.getFontMetrics();
             boolean foot = footer.shown(nowMs.getAsLong(), config.alwaysShowPvpLeaderboard());
             int w = foot ? fm.stringWidth(Footer.TEXT) : 0;
             for (FightLog.Fight f : fights)
             {
-                w = Math.max(w, fm.stringWidth(self) + GAP + fm.stringWidth(f.opponent));
+                w = Math.max(w, fm.stringWidth(you) + GAP + fm.stringWidth(hide ? "Opponent" : f.opponent));
                 for (int i = 0; i < 9; i++)
                 {
                     if (on[i]) w = Math.max(w, wide(fm, f, i, FightsPanel.LABELS[i]));
@@ -88,7 +91,7 @@ public class FightBoxOverlay extends OverlayPanel
                 box = boxes[k];
                 box.getChildren().clear();
                 box.setBackgroundColor(bg);
-                box.getChildren().add(new Row(self, "", f.opponent, new Color[2]));
+                box.getChildren().add(new Row(you, "", hide ? "Opponent" : f.opponent, new Color[2]));
                 for (int i = 0; i < 9; i++)
                 {
                     if (!on[i]) continue;

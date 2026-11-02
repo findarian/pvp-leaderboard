@@ -129,11 +129,10 @@ public class RankOverlay extends Overlay
     private static final Color OUTLINE_COLOR = new Color(0, 0, 0, 180);
 
     /** 3rd Age glow: concentric white layers, widest and faintest
-     *  first (offsets 3, 2, 1 by index), drawn under the solid label. */
+     *  first (offsets 3 and 2 by index), drawn under the outline. */
     private static final Color[] GLOW_COLORS = {
         new Color(255, 255, 255, 25),
         new Color(255, 255, 255, 50),
-        new Color(255, 255, 255, 100),
     };
 
     /** Label font, rebuilt only when the configured text size changes —
@@ -646,11 +645,10 @@ public class RankOverlay extends Overlay
         int centerX = x - fm.stringWidth(text) / 2;
         int baseY = y + fm.getAscent();
 
-        // 3rd Age: special glow (white layers widest first), then core
-        // white text; every other rank: black outline + coloured text
+        // 3rd Age: a white glow (widest layer first) under the outline.
+        // Every label: black outline, then the text in its rank's colour
         // (white in colour-blind mode and for a "Rank N" label).
-        boolean glow = text.startsWith("3rd") && !config.colorblindMode();
-        if (glow)
+        if (text.startsWith("3rd"))
         {
             for (int i = 0; i < GLOW_COLORS.length; i++)
             {
@@ -658,12 +656,9 @@ public class RankOverlay extends Overlay
                 ring(g, text, centerX, baseY, 3 - i);
             }
         }
-        else
-        {
-            g.setColor(OUTLINE_COLOR);
-            ring(g, text, centerX, baseY, 1);
-        }
-        g.setColor(glow || config.colorblindMode() || text.startsWith("Rank ") ? Color.WHITE : RankUtils.getRankColor(text));
+        g.setColor(OUTLINE_COLOR);
+        ring(g, text, centerX, baseY, 1);
+        g.setColor(config.colorblindMode() || text.startsWith("Rank ") ? Color.WHITE : RankUtils.getRankColor(text));
         g.drawString(text, centerX, baseY);
     }
 

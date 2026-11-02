@@ -177,9 +177,10 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     private String subscribedId;
     private String currentCard = CARD_LIST;
 
+    /** The tab on the service's clock, the server's. */
     public TourneyPanel(TourneySvc service, Supplier<String> regionSupplier)
     {
-        this(service, regionSupplier, System::currentTimeMillis, ZoneId.systemDefault());
+        this(service, regionSupplier, service::nowMs, ZoneId.systemDefault());
     }
 
     /** {@code zone} is the viewer's zone for the list card's times — the
@@ -1373,7 +1374,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         if (activeId == null || series == null || !series.isOpen()) return;
         if (!inCombatProvider.getAsBoolean()) return;
         long now = nowMs.getAsLong();
-        if (now - combatSentMs < 30_000L) return;
+        if (now >= combatSentMs && now - combatSentMs < 30_000L) return;
         combatSentMs = now;
         service.inCombat(activeId, series.seriesId);
     }

@@ -283,20 +283,28 @@ public class FightStore
         executor.execute(() -> write(profile, n, g));
     }
 
-    /** Chunk {@code n} of {@code profile}'s series as it is now: written, or removed when it is gone. */
-    private synchronized void write(String profile, int n, int g)
+    /** Chunk {@code n} of {@code profile}'s series as it is now: written, or removed when it is gone. The text is read
+     *  under the lock; the settings call runs after it is released. */
+    private void write(String profile, int n, int g)
     {
-        if (!loaded || g != generation) return;
-        List<Object> c = series.getOrDefault(profile, new TreeMap<>()).get(n);
-        String key = (profile == null ? GRAB : STORE) + n;
-        StringBuilder b = new StringBuilder();
-        for (Object o : c == null ? List.of() : c) b.append(o instanceof FightLog.Fight ? line((FightLog.Fight) o) : o).append('\n');
+        String key = (profile == null ? GRAB : STORE) + n, text = null;
+        synchronized (this)
+        {
+            if (!loaded || g != generation) return;
+            List<Object> c = series.getOrDefault(profile, new TreeMap<>()).get(n);
+            if (c != null)
+            {
+                StringBuilder b = new StringBuilder();
+                for (Object o : c) b.append(o instanceof FightLog.Fight ? line((FightLog.Fight) o) : o).append('\n');
+                text = b.toString();
+            }
+        }
         try
         {
-            if (c == null && profile == null) config.unsetConfiguration(GROUP, key);
-            else if (c == null) config.unsetConfiguration(GROUP, profile, key);
-            else if (profile == null) config.setConfiguration(GROUP, key, b.toString());
-            else config.setConfiguration(GROUP, profile, key, b.toString());
+            if (text == null && profile == null) config.unsetConfiguration(GROUP, key);
+            else if (text == null) config.unsetConfiguration(GROUP, profile, key);
+            else if (profile == null) config.setConfiguration(GROUP, key, text);
+            else config.setConfiguration(GROUP, profile, key, text);
         }
         catch (RuntimeException e)
         {
