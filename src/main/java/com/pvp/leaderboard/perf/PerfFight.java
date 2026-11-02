@@ -422,10 +422,10 @@ final class PerfFight
         return String.format(Locale.ROOT, "%.1f", v);
     }
 
-    /** One side's totals. */
+    /** One side's totals; {@code unowned} is the poison, venom and burn part of {@code dealt}. */
     static final class Side
     {
-        int attacks, offPray, prayed, magicAttacks, magicHits, healed, robeHits, ghosts, dealt, kos;
+        int attacks, offPray, prayed, magicAttacks, magicHits, healed, robeHits, ghosts, dealt, unowned, kos;
         double expected, magicExpected, ghostExpected, survive = 1;
         private int stacks, stackTick = -1, specTick = Integer.MIN_VALUE;
 

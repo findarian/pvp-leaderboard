@@ -155,6 +155,7 @@ public class PerfTracker implements FightMonitor.PerfSink
             if (f != null)
             {
                 (onMe ? f.them : f.me).dealt += amount;
+                if (!onMe && UNOWNED.contains(type)) f.me.unowned += amount;
                 f.lastTick = tick;
             }
             if (NOT_HITS.contains(type)) return;
@@ -285,8 +286,25 @@ public class PerfTracker implements FightMonitor.PerfSink
     @Override
     public synchronized Long taken(String opponent)
     {
+        PerfFight f = attacked(opponent);
+        return f == null ? null : (long) f.them.dealt;
+    }
+
+    /** The damage dealt in the open fight with {@code opponent}: the local player's hitsplats on that opponent, the
+     *  ancient godsword special's delayed hit, and poison, venom and burn only with {@code unowned}; null without that
+     *  fight or an attack in it. */
+    @Override
+    public synchronized Long dealt(String opponent, boolean unowned)
+    {
+        PerfFight f = attacked(opponent);
+        return f == null ? null : (long) (unowned ? f.me.dealt : f.me.dealt - f.me.unowned);
+    }
+
+    /** The open fight with {@code opponent} when it has an attack; null otherwise. */
+    private PerfFight attacked(String opponent)
+    {
         PerfFight f = fights.get(opponent);
-        return f == null || f.me.attacks + f.them.attacks == 0 ? null : (long) f.them.dealt;
+        return f == null || f.me.attacks + f.them.attacks == 0 ? null : f;
     }
 
     /** Logout or shutdown: open fights are kept as Partial. */

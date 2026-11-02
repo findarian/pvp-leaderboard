@@ -279,13 +279,20 @@ public class FightMonitor
     }
 
     /** The fight's performance stats for the match body, by opponent, result and style (null for none), and its damage
-     *  taken. */
+     *  taken and dealt. */
     public interface PerfSink
     {
         Map<String, String> finish(String opponent, String result, String style);
 
         /** The damage taken so far in the open fight with {@code opponent}; null for none. */
         default Long taken(String opponent)
+        {
+            return null;
+        }
+
+        /** The damage dealt so far in the open fight with {@code opponent}, poison, venom and burn only with
+         *  {@code unowned}; null for none. */
+        default Long dealt(String opponent, boolean unowned)
         {
             return null;
         }
@@ -322,10 +329,24 @@ public class FightMonitor
     /** The tracker's damage taken in the open fight with {@code opponent}, read before {@link #perfOf} closes it. */
     private Long takenOf(String opponent)
     {
+        return figure(opponent, s -> s.taken(opponent));
+    }
+
+    /** The tracker's damage dealt in the open fight with {@code opponent}, read before {@link #perfOf} closes it:
+     *  poison, venom and burn only when the fight was in neither multi nor the FFA portal. */
+    private Long dealtOf(String opponent, FightEntry fe)
+    {
+        boolean singles = !fe.wasInMulti && !fe.wasInFfa;
+        return figure(opponent, s -> s.dealt(opponent, singles));
+    }
+
+    /** One of the tracker's figures for {@code opponent}'s open fight; null without the tracker or on a fault. */
+    private Long figure(String opponent, Function<PerfSink, Long> read)
+    {
         PerfSink sink = perfSink;
         try
         {
-            return sink == null ? null : sink.taken(opponent);
+            return sink == null ? null : read.apply(sink);
         }
         catch (RuntimeException e)
         {
@@ -854,9 +875,9 @@ public class FightMonitor
         FightEntry fe = activeFights.get(opp);
         done();
         fe.finalized = true;
-        Long taken = takenOf(opp);
+        Long taken = takenOf(opp), dealt = dealtOf(opp, fe);
         Map<String, String> stats = perfOf(opp, "loss", tournamentBucketPin.getAsBoolean() ? "tournament" : null);
-        return finalizeLms(opp, client.getWorld(), fe, null, stats, taken);
+        return finalizeLms(opp, client.getWorld(), fe, null, stats, taken, dealt);
     }
 
     private void endFightFor(String opponentName, String result, String forfeit)
@@ -1082,7 +1103,7 @@ public class FightMonitor
 
             String normReason = cleanReason(reason);
             CompletableFuture<Boolean> future =
-                finalizeLms(oppName, lastLmsWorld, fe, normReason, null, takenOf(oppName));
+                finalizeLms(oppName, lastLmsWorld, fe, normReason, null, takenOf(oppName), dealtOf(oppName, fe));
             if ("plugin_disabled".equals(normReason))
             {
                 markWarning();
@@ -1195,9 +1216,10 @@ public class FightMonitor
         }
     }
 
-    /** The fight's match payload with the tracker's damage {@code taken}; the caller adds the client id and any flags. */
+    /** The fight's match payload with the tracker's damage {@code taken} and {@code dealt} (FightMonitor's own count
+     *  without it); the caller adds the client id and any flags. */
     private static MatchResult.MatchResultBuilder matchOf(String self, String opponent, String result, int world, FightEntry fe,
-        Long taken, long endTs, String startBook, String endSpellbook)
+        Long taken, Long dealt, long endTs, String startBook, String endSpellbook)
     {
         return MatchResult.builder()
             .playerId(self)
@@ -1209,7 +1231,7 @@ public class FightMonitor
             .fightStartSpellbook(startBook)
             .fightEndSpellbook(endSpellbook)
             .wasInMulti(fe.wasInMulti)
-            .damageToOpponent(fe.damageDealt.get())
+            .damageToOpponent(dealt != null ? dealt : fe.damageDealt.get())
             .damageFromOpponent(taken);
     }
 
@@ -1217,13 +1239,14 @@ public class FightMonitor
      *  player object is already gone at logout / shutdown). Spellbook is
      *  best-effort from the fight's start value. A {@code null} reason is a
      *  tournament forfeit's logout instead, with the fight's {@code stats}.
-     *  {@code taken}: the tracker's damage taken, read before the stats. */
+     *  {@code taken} / {@code dealt}: the tracker's damage taken and dealt, read before the stats. */
     private CompletableFuture<Boolean> finalizeLms(String opponentName,
                                                               int world,
                                                               FightEntry fe,
                                                               String reason,
                                                               Map<String, String> stats,
-                                                              Long taken)
+                                                              Long taken,
+                                                              Long dealt)
     {
         String selfName = lastSelfName;
         if (selfName == null)
@@ -1232,7 +1255,7 @@ public class FightMonitor
         }
         long endTs = currentTimeMillis() / 1000;
         String sb = getBookName(fe.startBook);
-        var b = matchOf(selfName, opponentName, "loss", world, fe, taken, endTs, sb, sb)
+        var b = matchOf(selfName, opponentName, "loss", world, fe, taken, dealt, endTs, sb, sb)
             .clientUniqueId(identitySvc.getClientUniqueId());
         MatchResult match = (reason == null ? b.tournamentForfeit("logout").perf(stats) : b.lmsFreezeLogout(true).lmsFreezeReason(reason)).build();
         // Persist the pending-MMR marker BEFORE the fire-and-forget submit:
@@ -1263,8 +1286,9 @@ public class FightMonitor
         RankBucket fb = determineBucket(world, entry.wasInMulti, startBook, endSpellbook, entry.wasInBounty);
         String fightBucket = RankBucket.key(fb);
         String style = tournamentBucketPin.getAsBoolean() ? "tournament" : fightBucket;
-        Long taken = takenOf(opponentName);
-        MatchResult.MatchResultBuilder match = matchOf(selfName, opponentName, result, world, entry, taken, endTs, startBook, endSpellbook)
+        Long taken = takenOf(opponentName), dealt = dealtOf(opponentName, entry);
+        MatchResult.MatchResultBuilder match = matchOf(selfName, opponentName, result, world, entry, taken, dealt, endTs, startBook,
+            endSpellbook)
             .ffaPortal(ffaPortal)
             .bountyHunter(entry.wasInBounty)
             .perf(perfOf(opponentName, result, style))
