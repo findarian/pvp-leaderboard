@@ -539,7 +539,7 @@ public interface PvPLeaderboardConfig extends Config
 	// ==================== Fight Box ====================
 
 	@ConfigSection(
-		name = "Fight Box",
+		name = "Performance Box",
 		description = "A movable box with each live fight's stats, below the kill streak box",
 		position = 6
 	)
@@ -547,7 +547,7 @@ public interface PvPLeaderboardConfig extends Config
 
 	@ConfigItem(
 		keyName = "showFightBox",
-		name = "Show fight box",
+		name = "Show performance box",
 		description = "Show each live fight's stats in a movable box (Alt+drag to move it)",
 		section = fightBoxSection
 	)
@@ -558,7 +558,7 @@ public interface PvPLeaderboardConfig extends Config
 
 	@ConfigItem(
 		keyName = "fightBoxMax",
-		name = "Max fight boxes",
+		name = "Max performance boxes",
 		description = "How many fights show at once, the most recent ones (1-10)",
 		section = fightBoxSection,
 		position = 1
@@ -692,7 +692,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigItem(
 		keyName = "alwaysShowPvpLeaderboard",
 		name = "Always show PvP Leaderboard",
-		description = "Keep the PvP Leaderboard line under the kill streak box and the fight box. Off: it shows for each box's first minute on screen after the client starts",
+		description = "Keep the PvP Leaderboard line under the kill streak box and the performance box. Off: it shows for each box's first minute on screen after the client starts",
 		section = fightBoxSection,
 		position = 12
 	)
