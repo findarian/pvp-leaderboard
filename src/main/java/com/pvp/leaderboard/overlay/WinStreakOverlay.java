@@ -77,6 +77,13 @@ public class WinStreakOverlay extends OverlayPanel
 		return null;
 	}
 
+	/** Snaps into a corner only while it has no spot of its own, so a dropped box stays where it was dropped. */
+	@Override
+	public boolean isSnappable()
+	{
+		return getPreferredLocation() == null;
+	}
+
 	/** Forget the peeked profile and the last frame (plugin shutdown) so a
 	 *  re-enable re-reads the cache at once. */
 	public void clear()

@@ -4,8 +4,8 @@ import com.pvp.leaderboard.util.*;
 import java.util.*;
 import java.util.function.*;
 
-/** The filters both views share, in this order: Played as, Style, Minimum opponent rank, Show, Include partial fights,
- *  then Most recent fights. */
+/** The filters both views share, in this order: Played as, Style, Minimum opponent rank, Show, No Kill Fights, the
+ *  player search, then Most recent fights. */
 final class FightFilter
 {
     /** The v3 tiers, lowest first; the dropdown offers all but 3rd Age. */
@@ -24,6 +24,10 @@ final class FightFilter
     long window;
     String self, style, result;
     boolean partials = true;
+    /** The player search's name part as a {@link #key}; null for none. */
+    String search;
+    /** The player search's commands ({@link FightQuery}); null for none. */
+    Predicate<FightLog.Fight> query;
     LongSupplier now = () -> System.currentTimeMillis() / 1000;
 
     /** The fights kept from {@code newestFirst}, newest first. */
@@ -44,9 +48,17 @@ final class FightFilter
         return (self == null || NameUtils.canonicalKey(self).equals(NameUtils.canonicalKey(f.self)))
             && (style == null || style.equalsIgnoreCase(f.style))
             && (min < 0 || tier(f.oppRank) >= min)
-            && (result == null || result.equals(f.result))
-            && (partials || List.of("win", "loss", "tie").contains(f.result))
+            && (result == null || result.equals(f.result) || "loss".equals(result) && "died".equals(f.result))
+            && (partials || List.of("win", "loss", "tie", "died").contains(f.result))
+            && (search == null || key(f.opponent).contains(search))
+            && (query == null || query.test(f))
             && (window <= 0 || f.endSec >= now.getAsLong() - window);
+    }
+
+    /** {@code name} as the search compares it: lower case, underscores and hyphens as spaces, blanks as one space. */
+    static String key(String name)
+    {
+        return NameUtils.canonicalKey(name == null ? null : name.replace('_', ' ').replace('-', ' '));
     }
 
     /** The tier of a v3 division label, by {@link #TIERS}; -1 for none. */

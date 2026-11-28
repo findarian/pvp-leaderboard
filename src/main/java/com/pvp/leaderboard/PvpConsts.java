@@ -15,7 +15,7 @@ public final class PvpConsts
      */
     public static final String SITE_URL = "https://pvp-leaderboard.com";
 
-    /** The REST API's stage base: {@code /matchresult}, {@code /heartbeat}, {@code /user}, {@code /matches}, ... */
+    /** The REST API's stage base: {@code /matchresult}, {@code /user}, {@code /matches}, ... */
     public static final String API_BASE_URL = "https://l5xya0wf0d.execute-api.us-east-1.amazonaws.com/prod";
 
     /**
@@ -27,10 +27,10 @@ public final class PvpConsts
      */
     public static final String SOCKET_URL = "wss://api.pvp-leaderboard.com/prod";
 
-    public static final String VERSION = "2.1.3";
+    public static final String VERSION = "2.1.4";
 
     /** The {@code User-Agent} of the plugin's own requests (the socket's
-     *  $connect, the heartbeat, the membership feed). */
+     *  $connect, the membership feed). */
     public static final String USER_AGENT = "RuneLite/" + RuneLiteProperties.getVersion();
 
     // ------------------------------------------------------------------

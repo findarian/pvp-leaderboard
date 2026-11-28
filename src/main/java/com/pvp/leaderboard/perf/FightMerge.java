@@ -3,6 +3,7 @@ package com.pvp.leaderboard.perf;
 import com.google.gson.*;
 import com.pvp.leaderboard.util.*;
 import java.util.*;
+import java.util.regex.Pattern;
 import static com.pvp.leaderboard.util.JsonLenient.*;
 
 /** The views' list: the local fights and the grabbed rows as one, newest first. A row is the closest local fight
@@ -10,6 +11,9 @@ import static com.pvp.leaderboard.util.JsonLenient.*;
  *  takes the row's ranks, change, style and name, its synced figures and the opponent's joined ones. */
 final class FightMerge
 {
+    /** Four whole numbers without leading zeros, of up to five digits, between slashes. */
+    private static final Pattern SPECIALS = Pattern.compile("(0|[1-9]\\d{0,4})(/(0|[1-9]\\d{0,4})){3}");
+
     private FightMerge()
     {
     }
@@ -63,7 +67,8 @@ final class FightMerge
     }
 
     /** The server's values on a fight's sides: the opponent's Offensive prayer and HP healed from {@code opp}
-     *  (perf_opp), and both sides' synced figures from {@code sync} when all of them are numbers; true when synced. */
+     *  (perf_opp), and both sides' synced figures from {@code sync} when all of them are numbers, with both players' own
+     *  special attacks (sa) when both keep the bounds of {@link #specials}; true when synced. */
     static boolean join(String[] mine, String[] theirs, JsonObject opp, JsonObject sync)
     {
         for (int i = 4; i < 6; i++)
@@ -75,6 +80,12 @@ final class FightMerge
         if (you == null || them == null) return false;
         sync(mine, you);
         sync(theirs, them);
+        String a = optString(optObject(sync, "you"), "sa", null), b = optString(optObject(sync, "them"), "sa", null);
+        if (specials(a) && specials(b) && mine.length > 9 && theirs.length > 9)
+        {
+            mine[9] = a;
+            theirs[9] = b;
+        }
         return true;
     }
 
@@ -111,10 +122,21 @@ final class FightMerge
         return i < 0 ? last : raw.substring(0, i + 1) + last;
     }
 
-    /** One to sixteen digits, dots and slashes. */
+    /** A side's special attacks as stored and sent: "off/total/lost/robes", whole numbers without leading zeros, total
+     *  at most 200, off and robes at most total, lost at most 10,000. */
+    static boolean specials(String v)
+    {
+        if (v == null || !SPECIALS.matcher(v).matches()) return false;
+        String[] p = v.split("/");
+        int total = Integer.parseInt(p[1]);
+        return total <= 200 && Integer.parseInt(p[0]) <= total && Integer.parseInt(p[3]) <= total
+            && Integer.parseInt(p[2]) <= 10_000;
+    }
+
+    /** One to 24 digits, dots and slashes. */
     static boolean number(String v)
     {
-        if (v == null || v.isEmpty() || v.length() > 16) return false;
+        if (v == null || v.isEmpty() || v.length() > 24) return false;
         for (int i = 0; i < v.length(); i++)
         {
             char c = v.charAt(i);

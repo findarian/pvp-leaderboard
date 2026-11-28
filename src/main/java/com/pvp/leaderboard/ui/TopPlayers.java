@@ -61,7 +61,9 @@ public class TopPlayers extends RowsPanel
         this.pvpApi = pvpApi;
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 
-        bar = left(maxH(bucketBar("topPlayersBucketBar", "topPlayersBucketBtn", 2, 3, BUCKETS, this::loadBucket), 52));
+        // Three rows of two: every label, "Tournament" included, shows in full.
+        bar = bucketBar("topPlayersBucketBar", "topPlayersBucketBtn", 3, 2, BUCKETS, this::loadBucket);
+        left(maxH(bar, Math.max(78, bar.getPreferredSize().height)));
         add(bar);
 
         statusLabel.setName("topPlayersStatus");

@@ -18,27 +18,25 @@ import java.util.*;
 public final class SocketProtocol
 {
     /**
-     * The cmds the plugin is allowed to send (the lobby's confirm, block and
-     * unblock). Anything outside this set throws from
+     * The cmds the plugin is allowed to send. Anything outside this set throws from
      * {@link #encode(Gson, String, JsonObject)}.
      *
-     * <p>The {@code queue/*} cmds are sent only by {@code WebSocketQueueService}
-     * and the {@code tournament/*} cmds only by {@code TourneySvc}.
+     * <p>The {@code tournament/*} cmds are sent only by {@code TourneySvc}.
      *
-     * <p>Server-only outbound cmds ({@code lobby/roster},
-     * {@code lobby/invite_received}, etc.) are NEVER in this set —
+     * <p>Server-only outbound cmds ({@code tournament/standings}, etc.) are NEVER in this set —
      * they're inbound-only on the client. Listening for them is via
      * {@link SocketBus#register(String, java.util.function.Consumer)}.
      */
     public static final Set<String> ALLOWED_OUTGOING = Set.of(
-        "lobby/confirm", "lobby/block", "lobby/unblock",
-        // The matchmaking queue (WebSocketQueueService) and the Swiss
-        // tournaments (TourneySvc).
-        "queue/join", "queue/leave", "queue/expand_range", "queue/set_prefs", "queue/status", "queue/recent",
+        // The Swiss tournaments (TourneySvc).
         "tournament/list", "tournament/register", "tournament/withdraw", "tournament/status",
         "tournament/subscribe", "tournament/unsubscribe", "tournament/in_combat",
         "tournament/round_end_reply", "tournament/gear_status", "tournament/world",
-        "tournament/no_show", "tournament/here");
+        "tournament/no_show", "tournament/here",
+        // A death without a killer (FightMonitor).
+        "pvm/death",
+        // Team From Scratch (TfsSvc); the counted frames go in one tfs/batch.
+        "tfs/register", "tfs/leave", "tfs/vote", "tfs/warned", "tfs/batch");
 
     /**
      * Encodes a cmd + payload pair into the wire envelope string.

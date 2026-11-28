@@ -146,7 +146,7 @@ public class PerfStats extends JPanel
         oppRankStats = new HashMap<>();
         for (String label : BUCKETS)
         {
-            String bucket = label.toLowerCase(Locale.ROOT);
+            String bucket = bucketKey(label);
             Map<String, int[]> rows = new HashMap<>();
             for (JsonElement e : optArray(RankUtils.card(profile, bucket), "opp"))
             {

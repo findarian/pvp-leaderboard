@@ -8,39 +8,99 @@ public interface PvPLeaderboardConfig extends Config
 	// ==================== Sections ====================
 
 	@ConfigSection(
-		name = "Overlay Settings",
-		description = "Settings for the rank overlay display",
-		position = 0
+		name = "Rank above your head",
+		description = "Your rank above your head, and who sees ranks",
+		position = 7,
+		closedByDefault = true
 	)
 	String overlaySection = "overlay";
 
 	@ConfigSection(
 		name = "Visual Settings",
 		description = "Settings for overlay appearance",
-		position = 1
+		position = 8,
+		closedByDefault = true
 	)
 	String visualSection = "visual";
 
 	@ConfigSection(
 		name = "Notifications",
 		description = "Settings for notifications",
-		position = 2
+		position = 4,
+		closedByDefault = true
 	)
 	String notificationSection = "notifications";
 
 	@ConfigSection(
-		name = "Display Ranks",
-		description = "Settings for displaying ranks to and from other players",
-		position = 3
+		name = "Performance custom view",
+		description = "The rows Custom View shows on the Performance tab, and how row names show",
+		position = 6,
+		closedByDefault = true
 	)
-	String whitelistSection = "whitelist";
+	String perfCustomSection = "perfCustom";
 
-	@ConfigSection(
-		name = "Other",
-		description = "Other settings",
-		position = 4
-	)
-	String otherSection = "other";
+	/** Row names on the Performance tab or the performance box: in full where they fit (Dynamic), always short
+	 *  (Shortened, stored OFF) or none (Off, stored NONE). */
+	enum RowNames
+	{
+		DYNAMIC("Dynamic"),
+		OFF("Shortened"),
+		NONE("Off");
+
+		private final String label;
+
+		RowNames(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	/** The performance box's text: RuneScape Small, RuneScape, or RuneScape Small at twice its size. */
+	enum TextSize
+	{
+		SMALL("Small"),
+		MEDIUM("Medium"),
+		LARGE("Large");
+
+		private final String label;
+
+		TextSize(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
+	/** The performance box's frame: Normal, or Compact (a thinner frame, no gap between rows, short row names). */
+	enum BoxSize
+	{
+		NORMAL("Normal"),
+		COMPACT("Compact");
+
+		private final String label;
+
+		BoxSize(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
 
 	// ==================== Enums ====================
 
@@ -125,7 +185,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigItem(
 		keyName = "autoSwitchTournamentBucket",
 		name = "Auto-switch to Tournament",
-		description = "While you are in a running tournament the side panel and overlay use the Tournament bucket; it switches back at the next fight like every bucket",
+		description = "While you are in a running event the side panel and overlay use the Tournament bucket; it switches back at the next fight like every bucket",
 		section = overlaySection,
 		position = 4
 	)
@@ -211,11 +271,21 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "turnOffVisuals",
+		name = "Turn off all visual settings",
+		description = "Turns off every rank, box, outline, pop-up, chat line and PvP lookup. The side panel and match submission keep working. Reopen the settings to see the boxes below change.",
+		position = -1
+	)
+	default boolean turnOffVisuals()
+	{
+		return false;
+	}
+
+	@ConfigItem(
 		keyName = "colorblindMode",
 		name = "Colorblind Mode",
-		description = "Makes all rank text white for better visibility",
-		section = visualSection,
-		position = 4
+		description = "Rank text in white; Performance values in blue and orange",
+		position = 1
 	)
 	default boolean colorblindMode()
 	{
@@ -274,60 +344,10 @@ public interface PvPLeaderboardConfig extends Config
 		return 3;
 	}
 
-
-	@ConfigItem(
-		keyName = "enableMatchFoundNotification",
-		name = "Match found popup",
-		description = "Show an OSRS-style in-game popup when a matchmaking fight is locked in (the other player accepted your invite, or you accepted theirs).",
-		section = notificationSection,
-		position = 6
-	)
-	default boolean enableMatchFoundNotification()
-	{
-		return true;
-	}
-
-	@ConfigItem(
-		keyName = "suppressNotificationsInCombat",
-		name = "Hide popups while in combat",
-		description = "Defer lobby invite + match found in-game popups while you're in a PvP fight, then show the deferred popup the moment the plugin closes out the match. On by default. The popup's visible-window timer is paused for the duration of the fight (so a popup arriving mid-combat doesn't expire before you see it). Release triggers: (a) right after a match is submitted on a kill or death, or (b) when combat ends naturally and the FightEntry is GC'd (~10-30s after the last damage hitsplat). Multi-combat: stays deferred until you're out of combat with ALL opponents, not just the first one.",
-		section = notificationSection,
-		position = 7
-	)
-	default boolean suppressNotificationsInCombat()
-	{
-		return true;
-	}
-
-	@ConfigItem(
-		keyName = "showPairingPopups",
-		name = "Show pairing pop-ups",
-		description = "A box at the top of the game view with the round, your opponent and the world when a tournament round is paired; it waits until you are out of combat. The chat message is always sent",
-		section = notificationSection,
-		position = 8
-	)
-	default boolean showPairingPopups()
-	{
-		return true;
-	}
-
-	@ConfigItem(
-		keyName = "pairingPopupSeconds",
-		name = "Pairing pop-up seconds",
-		description = "How long the pairing box stays on screen (1-30)",
-		section = notificationSection,
-		position = 9
-	)
-	@Range(min = 1, max = 30)
-	default int pairingPopupSeconds()
-	{
-		return 20;
-	}
-
 	@ConfigItem(
 		keyName = "showTournamentReminders",
-		name = "Show tournament reminders",
-		description = "A box 15 and 5 minutes before each listed tournament starts, saying whether you are registered; it waits until you are out of combat. The chat message is always sent",
+		name = "Show event reminders",
+		description = "A box 15 and 5 minutes before each listed event starts, saying whether you are registered; it waits until you are out of combat. The chat message is always sent",
 		section = notificationSection,
 		position = 10
 	)
@@ -355,7 +375,7 @@ public interface PvPLeaderboardConfig extends Config
 		keyName = "enablePvpLookupMenu",
 		name = "Enable 'PvP lookup' right-click",
 		description = "Adds the 'PvP lookup' option to player right-click menu",
-		section = otherSection
+		position = 0
 	)
 	default boolean enablePvpLookupMenu()
 	{
@@ -363,16 +383,17 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	@ConfigSection(
-		name = "Tournament Gear",
-		description = "The required-kit check of tournaments that set one (PvP Arena Unranked Duels)",
-		position = 6
+		name = "Event settings",
+		description = "Settings for events, including Team From Scratch.",
+		position = 2,
+		closedByDefault = true
 	)
 	String tournamentGearSection = "tournamentGear";
 
 	@ConfigItem(
 		keyName = "gearAutoOpenPanel",
 		name = "Open the panel for the kit check",
-		description = "When a tournament's kit check starts (and when the event starts) while your kit does not match, open this plugin's panel on the Tournaments tab - once per check",
+		description = "When an event's kit check starts (and when the event starts) while your kit does not match, open this plugin's panel on the Events tab - once per check",
 		section = tournamentGearSection
 	)
 	default boolean gearAutoOpenPanel()
@@ -383,11 +404,35 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigItem(
 		keyName = "gearAutoFilterBank",
 		name = "Filter the bank to missing kit items",
-		description = "During a tournament kit check outside the PvP Arena, filter the bank to the items your kit is missing when you open it",
+		description = "During an event kit check outside the PvP Arena, filter the bank to the items your kit is missing when you open it",
 		section = tournamentGearSection,
 		position = 1
 	)
 	default boolean gearAutoFilterBank()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showTfsGpBox",
+		name = "Team From Scratch gp box",
+		description = "Show the box with your gp and your team's gp in a Team From Scratch event",
+		section = tournamentGearSection,
+		position = 2
+	)
+	default boolean showTfsGpBox()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showTfsGpText",
+		name = "Show +GP text",
+		description = "Show +GP text above your head when you or a teammate gains gp in a Team From Scratch event",
+		section = tournamentGearSection,
+		position = 3
+	)
+	default boolean showTfsGpText()
 	{
 		return true;
 	}
@@ -398,7 +443,8 @@ public interface PvPLeaderboardConfig extends Config
 		keyName = "showRankToOthers",
 		name = "Show your rank to others",
 		description = "When enabled, your username is shared so others can see your rank above your head",
-		section = whitelistSection
+		section = overlaySection,
+		position = 0
 	)
 	default boolean showRankToOthers()
 	{
@@ -409,7 +455,7 @@ public interface PvPLeaderboardConfig extends Config
 		keyName = "enableWhitelistRanks",
 		name = "Display other players ranks",
 		description = "Show ranks above other players who have opted in",
-		section = whitelistSection,
+		section = overlaySection,
 		position = 1
 	)
 	default boolean enableWhitelistRanks()
@@ -422,7 +468,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigSection(
 		name = "Kill Streak Box",
 		description = "A movable counter of your current kill streak in the style you are fighting in",
-		position = 5
+		position = 3
 	)
 	String killStreakSection = "killStreak";
 
@@ -479,7 +525,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigItem(
 		keyName = "killStreakBoxAutoSwitch",
 		name = "Auto-switch style",
-		description = "Follow the style of your last fight (NH, Veng, Multi or DMM), and Tournament while you are in a running tournament. Off: always show the style picked below.",
+		description = "Follow the style of your last fight (NH, Veng, Multi or DMM), and Tournament while you are in a running event. Off: always show the style picked below.",
 		section = killStreakSection,
 		position = 4
 	)
@@ -541,7 +587,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigSection(
 		name = "Performance Box",
 		description = "A movable box with each live fight's stats, below the kill streak box",
-		position = 6
+		position = 5
 	)
 	String fightBoxSection = "fightBox";
 
@@ -581,12 +627,63 @@ public interface PvPLeaderboardConfig extends Config
 		return false;
 	}
 
+	/** Until it is stored, the Performance custom view's Row names. */
+	@ConfigItem(
+		keyName = "fightBoxRowNames",
+		name = "Row names",
+		description = "Dynamic: full row names where they fit, short ones where not. Shortened: always the short ones. Off: no row names.",
+		section = fightBoxSection,
+		position = 3
+	)
+	default RowNames fightBoxRowNames()
+	{
+		return perfRowNames();
+	}
+
+	@ConfigItem(
+		keyName = "fightBoxTextSize",
+		name = "Text size",
+		description = "Small, Medium or Large text in the box",
+		section = fightBoxSection,
+		position = 4
+	)
+	default TextSize fightBoxTextSize()
+	{
+		return TextSize.SMALL;
+	}
+
+	@ConfigItem(
+		keyName = "fightBoxSize",
+		name = "Box size",
+		description = "Compact: a tighter frame and short row names",
+		section = fightBoxSection,
+		position = 5
+	)
+	default BoxSize fightBoxSize()
+	{
+		return BoxSize.NORMAL;
+	}
+
+	@ConfigItem(
+		keyName = "fightBoxOpacity",
+		name = "Background opacity",
+		description = "0% clear, 100% solid",
+		section = fightBoxSection,
+		position = 6
+	)
+	@Range(max = 100)
+	@Units(Units.PERCENT)
+	default int fightBoxOpacity()
+	{
+		return 61;
+	}
+
 	@ConfigItem(
 		keyName = "fightBoxOffPray",
 		name = "Off-pray",
 		description = "Attacks your target was not praying against",
 		section = fightBoxSection,
-		position = 3
+		position = 7
 	)
 	default boolean fightBoxOffPray()
 	{
@@ -598,7 +695,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Expected damage",
 		description = "Average damage of the attacks, from gear and prayers",
 		section = fightBoxSection,
-		position = 4
+		position = 8
 	)
 	default boolean fightBoxExpectedDamage()
 	{
@@ -610,7 +707,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Damage",
 		description = "Damage dealt",
 		section = fightBoxSection,
-		position = 5
+		position = 9
 	)
 	default boolean fightBoxDamage()
 	{
@@ -622,7 +719,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Magic luck",
 		description = "Magic attacks that hit, against the expected number",
 		section = fightBoxSection,
-		position = 6
+		position = 10
 	)
 	default boolean fightBoxMagicLuck()
 	{
@@ -634,7 +731,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Offensive prayer",
 		description = "Your attacks with the right offensive prayer on",
 		section = fightBoxSection,
-		position = 7
+		position = 11
 	)
 	default boolean fightBoxOffensivePrayer()
 	{
@@ -646,7 +743,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "HP healed",
 		description = "Your hitpoints healed",
 		section = fightBoxSection,
-		position = 8
+		position = 12
 	)
 	default boolean fightBoxHpHealed()
 	{
@@ -658,7 +755,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Hits on robes",
 		description = "Melee and ranged attacks taken while wearing robes",
 		section = fightBoxSection,
-		position = 9
+		position = 13
 	)
 	default boolean fightBoxRobeHits()
 	{
@@ -670,7 +767,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "KO chances",
 		description = "Attacks that could have ended the fight, with the total chance",
 		section = fightBoxSection,
-		position = 10
+		position = 14
 	)
 	default boolean fightBoxKoChances()
 	{
@@ -682,7 +779,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Ghost barrages",
 		description = "Your barrages cast without an animation",
 		section = fightBoxSection,
-		position = 11
+		position = 15
 	)
 	default boolean fightBoxGhostBarrages()
 	{
@@ -690,13 +787,208 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "fightBoxSpecialAttacks",
+		name = "Special Attacks",
+		description = "Special attacks off prayer, the damage lost to prayer and those on robes",
+		section = fightBoxSection,
+		position = 16
+	)
+	default boolean fightBoxSpecialAttacks()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "alwaysShowPvpLeaderboard",
 		name = "Always show PvP Leaderboard",
 		description = "Keep the PvP Leaderboard line under the kill streak box and the performance box. Off: it shows for each box's first minute on screen after the client starts",
 		section = fightBoxSection,
-		position = 12
+		position = 17
 	)
 	default boolean alwaysShowPvpLeaderboard()
+	{
+		return false;
+	}
+
+	// ==================== Performance custom view ====================
+
+	@ConfigItem(
+		keyName = "perfRowNames",
+		name = "Row names",
+		description = "Dynamic: full row names where they fit, short ones where not. Shortened: always the short ones. Off: no row names.",
+		section = perfCustomSection,
+		position = 0,
+		hidden = true
+	)
+	default RowNames perfRowNames()
+	{
+		return RowNames.DYNAMIC;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvRanks",
+		name = "Ranks and style",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 1
+	)
+	default boolean perfCvRanks()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvNames",
+		name = "Names",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 2
+	)
+	default boolean perfCvNames()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvRecord",
+		name = "Wins, losses and ties",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 3
+	)
+	default boolean perfCvRecord()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvOffPray",
+		name = "Off-pray",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 4
+	)
+	default boolean perfCvOffPray()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvExpectedDamage",
+		name = "Expected damage",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 5
+	)
+	default boolean perfCvExpectedDamage()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvDamage",
+		name = "Damage",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 6
+	)
+	default boolean perfCvDamage()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvMagicLuck",
+		name = "Magic luck",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 7
+	)
+	default boolean perfCvMagicLuck()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvOffensivePrayer",
+		name = "Offensive prayer",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 8
+	)
+	default boolean perfCvOffensivePrayer()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvHpHealed",
+		name = "HP healed",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 9
+	)
+	default boolean perfCvHpHealed()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvRobeHits",
+		name = "Hits on robes",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 10
+	)
+	default boolean perfCvRobeHits()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvKoChances",
+		name = "KO chances",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 11
+	)
+	default boolean perfCvKoChances()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvGhostBarrages",
+		name = "Ghost barrages",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 12
+	)
+	default boolean perfCvGhostBarrages()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvSpecialAttacks",
+		name = "Special Attacks",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 13
+	)
+	default boolean perfCvSpecialAttacks()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "perfCvMmr",
+		name = "MMR Change",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 14
+	)
+	default boolean perfCvMmr()
 	{
 		return false;
 	}

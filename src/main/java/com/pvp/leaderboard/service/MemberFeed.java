@@ -19,12 +19,12 @@ import okhttp3.*;
  *   <li>{@code plugin-users/snapshot.json} — full member set, fetched once on
  *       login + ETag-revalidated (304 the rest of the day).</li>
  *   <li>{@code plugin-users/delta.json} — absolute diff vs the day's snapshot,
- *       polled every 10 minutes (tiny payload, mostly unchanged).</li>
+ *       fetched once right after the login's snapshot, then polled every 10
+ *       minutes (tiny payload, mostly unchanged).</li>
  * </ul>
  *
  * <p>Rank is NOT in this feed — the overlay resolves rank per on-screen name
- * via the name-keyed {@code rank_idx} shards. Heartbeats flow via
- * {@link WhitelistService}.</p>
+ * via the name-keyed {@code rank_idx} shards.</p>
  */
 @Singleton
 public class MemberFeed
@@ -59,8 +59,9 @@ public class MemberFeed
     }
 
     /**
-     * Start the membership sync (snapshot now, then delta every 10 min).
-     * No-op when "Display other players ranks" is disabled.
+     * Start the membership sync (snapshot now and its delta right after, then
+     * the delta every 10 min). No-op when "Display other players ranks" is
+     * disabled.
      */
     public void onLogin()
     {
@@ -72,7 +73,7 @@ public class MemberFeed
         {
             return; // already running
         }
-        fetch(true);
+        fetch(true, true);
         scheduleDeltaPoll();
     }
 
@@ -96,15 +97,16 @@ public class MemberFeed
         {
             if (active.get())
             {
-                fetch(false);
+                fetch(false, false);
                 scheduleDeltaPoll();
             }
         }, DELTA_MS, TimeUnit.MILLISECONDS);
     }
 
     /** One GET of the snapshot (revalidated with its ETag; a 304 leaves the
-     *  cache as it is) or of the delta, applied to the cache. */
-    private void fetch(boolean snapshot)
+     *  cache as it is) or of the delta, applied to the cache. With
+     *  {@code login}, a held list then asks for the delta once. */
+    private void fetch(boolean snapshot, boolean login)
     {
         var builder = new Request.Builder()
             .url(snapshot ? SNAPSHOT_URL : DELTA_URL)
@@ -143,6 +145,13 @@ public class MemberFeed
                 catch (Exception e)
                 {
                 }
+                finally
+                {
+                    if (login && cache.getEpoch() >= 0)
+                    {
+                        fetch(false, false);
+                    }
+                }
             }
         });
     }
@@ -164,7 +173,7 @@ public class MemberFeed
         // baseline); the next delta poll will then line up.
         else if (epoch != cache.getEpoch())
         {
-            fetch(true);
+            fetch(true, false);
         }
         else
         {

@@ -16,6 +16,9 @@ public interface TournamentEventListener
     /** {@code tournament/list_response}. */
     default void onTournamentList(List<Tourney> tournaments) {}
 
+    /** The open Team From Scratch events of {@code tournament/list_response}. */
+    default void onTfsList(List<Tourney> events) {}
+
     /** {@code tournament/registered} — the event + the caller's registration status. */
     default void onRegistered(Tourney tournament, String regStatus) {}
 
@@ -84,4 +87,7 @@ public interface TournamentEventListener
     /** {@code tournament/result_changed}: the player's round {@code round} result is now {@code result} ({@code win},
      *  {@code draw} or {@code none}); {@code winnerName} names the winner of a win. */
     default void onResultChanged(String tournamentId, int round, String result, String winnerName) {}
+
+    /** {@code tournament/world_warning}: the server's text for round {@code round}; {@code here}: it offers I'm here. */
+    default void onWorldWarning(String tournamentId, String seriesId, int round, String text, boolean here) {}
 }

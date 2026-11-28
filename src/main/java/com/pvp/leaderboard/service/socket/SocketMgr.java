@@ -47,9 +47,7 @@ import okhttp3.*;
  * and more than {@link #OPEN_BURST} opens within a minute wait for a
  * scheduled retry.
  *
- * <p>HTTP 401 retries after {@link #authDelayMs(double)}. The
- * panel surfaces a "Attempting to reconnect" banner with the countdown
- * (see {@link #getRetryAtMs()}).
+ * <p>HTTP 401 retries after {@link #authDelayMs(double)}.
  *
  * <p>{@code error/rate_limited} with {@code retry_at_epoch_ms} holds
  * outgoing frames until that time, at most
@@ -130,23 +128,6 @@ public final class SocketMgr
     private final ArrayDeque<Long> openTimes = new ArrayDeque<>();
     private ScheduledFuture<?> retryJob;
     private ScheduledFuture<?> resyncJob;
-    /** Epoch ms when {@link #retryJob} is scheduled to fire,
-     *  or {@code 0} when no retry is queued. Exposed via
-     *  {@link #getRetryAtMs()} so the lobby panel
-     *  can render a countdown banner. Set on every
-     *  {@link #scheduleRetry(boolean)} and cleared on
-     *  {@link #retryTick()} entry / a successful
-     *  {@link Listener#onOpen}. {@code volatile} since the panel's
-     *  Swing-EDT ticker reads it from a different thread than the
-     *  scheduler thread that writes it. */
-    private volatile long retryAtMs = 0L;
-
-    /** Listeners called every time the socket transitions from
-     *  not-connected to connected (i.e. {@code onOpen} fires). Invoked on
-     *  the OkHttp dispatcher thread — listeners must marshal to their
-     *  target thread themselves. {@link CopyOnWriteArrayList} so
-     *  addConnectListener during an open-callback doesn't trip CME. */
-    private final CopyOnWriteArrayList<Runnable> connectHooks = new CopyOnWriteArrayList<>();
 
     private final CopyOnWriteArrayList<Runnable> resyncHooks = new CopyOnWriteArrayList<>();
 
@@ -311,42 +292,6 @@ public final class SocketMgr
     public synchronized boolean isConnected()
     {
         return activeSocket != null;
-    }
-
-    /** The display name the socket was last connected with; {@code null}
-     *  before a connect with a name. */
-    public synchronized String getActiveName()
-    {
-        return activeName;
-    }
-
-    /** Epoch ms at which the next reconnect attempt is scheduled to
-     *  fire, or {@code 0} when no retry is pending (either because
-     *  the socket is connected, or because no UUID has been set yet).
-     *
-     *  <p>Read on the Swing EDT by the lobby panel's 1Hz banner
-     *  ticker; written on the scheduler/OkHttp threads. The field is
-     *  {@code volatile} so the read sees the latest write without
-     *  taking the manager's monitor (the ticker fires every second —
-     *  contending on the monitor would serialize it behind in-flight
-     *  sends). Stale-by-up-to-one-second is fine for a countdown
-     *  display. */
-    public long getRetryAtMs()
-    {
-        return retryAtMs;
-    }
-
-    /**
-     * Registers {@code l} to be called every time the socket completes
-     * an {@code $connect} handshake ({@code onOpen}). Invoked on
-     * OkHttp's dispatcher thread — listeners must marshal as needed.
-     *
-     * <p>No unregister API: the callers are {@code @Singleton} services;
-     * exposing one invites lifecycle bugs.
-     */
-    public void addConnectListener(Runnable l)
-    {
-        if (l != null) connectHooks.add(l);
     }
 
     /**
@@ -540,7 +485,6 @@ public final class SocketMgr
             retryJob.cancel(false);
             retryJob = null;
         }
-        retryAtMs = 0L;
     }
 
     /** A scheduled retry that has not run yet. Must be called under
@@ -553,21 +497,17 @@ public final class SocketMgr
     /** Schedules the next open: after an HTTP 401, after
      *  {@link #authDelayMs(double)}; otherwise after
      *  {@link #retryDelayMs(int, double)} for the next attempt. Nothing
-     *  without a UUID or while a retry is already scheduled. The panel
-     *  surfaces a reconnect banner with a countdown driven by
-     *  {@link #getRetryAtMs()}. */
+     *  without a UUID or while a retry is already scheduled. */
     private synchronized void scheduleRetry(boolean authRefused)
     {
         if (activeUuid == null || retryPending()) return;
         long delay = authRefused ? authDelayMs(random.getAsDouble()) : retryDelayMs(++retryAttempt, random.getAsDouble());
-        retryAtMs = System.currentTimeMillis() + delay;
         retryJob = scheduler.schedule(this::retryTick, delay, TimeUnit.MILLISECONDS);
     }
 
     private synchronized void retryTick()
     {
         retryJob = null;
-        retryAtMs = 0L;
         if (activeUuid == null || activeSocket != null) return;
         openLocked();
     }
@@ -583,9 +523,7 @@ public final class SocketMgr
             {
                 isCurrent = (activeSocket == webSocket);
                 if (isCurrent) openedAtMs = clock.getAsLong();
-                retryAtMs = 0L;
             }
-            runAll(connectHooks);
             if (isCurrent) scheduleResync(webSocket);
         }
 

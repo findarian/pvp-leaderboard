@@ -1,12 +1,14 @@
 package com.pvp.leaderboard.tournament;
 
 import com.google.gson.*;
+import com.pvp.leaderboard.service.PvpApi;
 import com.pvp.leaderboard.service.socket.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.*;
 import javax.inject.*;
 import javax.swing.*;
+import net.runelite.api.Client;
 import static com.pvp.leaderboard.util.JsonLenient.*;
 
 @Singleton
@@ -14,6 +16,7 @@ public class TourneySvc
 {
     private final SocketMgr socket;
     private final SocketBus bus;
+    public final TfsSvc tfs;
     private final CopyOnWriteArrayList<TournamentEventListener> listeners = new CopyOnWriteArrayList<>();
     private volatile boolean started = false;
     /** The tournament whose standings the sub-tab is watching (re-subscribed on reconnect). */
@@ -26,8 +29,11 @@ public class TourneySvc
     private boolean resent;
     /** The PC clock and its elapsed-time counter, in ms. */
     private final LongSupplier wall, mono;
-    /** The server's time minus the elapsed-time counter, from the last event list; {@code Long.MIN_VALUE} before one. */
+    /** The server's time minus the elapsed-time counter, from the last event list or state that carried it;
+     *  {@code Long.MIN_VALUE} before one. */
     private volatile long offset = Long.MIN_VALUE;
+    /** Reads a Team From Scratch event's board file: its id and the ETag held, to the file and its ETag. */
+    private volatile BiFunction<String, String, CompletableFuture<PvpApi.Feed>> boards = (t, e) -> CompletableFuture.completedFuture(null);
 
     @Inject
     public TourneySvc(SocketMgr socket, SocketBus bus)
@@ -41,10 +47,13 @@ public class TourneySvc
         this.bus = bus;
         this.wall = wall;
         this.mono = mono;
+        tfs = new TfsSvc(socket, bus);
+        tfs.now = this::nowMs;
+        tfs.status = this::status;
     }
 
-    /** The server's time in ms: the last event list's {@code now} run on by the elapsed-time counter; the PC clock
-     *  before the first list. */
+    /** The server's time in ms: the last {@code now} of an event list or state run on by the elapsed-time counter; the
+     *  PC clock before the first. */
     public long nowMs()
     {
         long o = offset;
@@ -87,13 +96,51 @@ public class TourneySvc
         bus.register("tournament/opponent_here", series((l, tid, sid, at) -> l.onOpponentHere(tid, sid)));
         bus.register("tournament/reentered", this::handleReentered);
         bus.register("tournament/result_changed", this::handleResultChanged);
+        bus.register("tournament/world_warning", this::handleWorldWarning);
         bus.register("error/tournament", this::handleError);
         socket.addResyncListener(this::onReconnect);
+        tfs.start();
+    }
+
+    /** Team From Scratch's watcher, on this service's clock; its boxes with a button go to {@code hold}, its notices to
+     *  {@code notices}, its price files are read with {@code fetch}, {@code opener} opens the side panel at an event once
+     *  {@code busy} is false, and {@code odd} tells a world that is not a normal one. */
+    public TfsWatch tfsWatch(Client client, IntUnaryOperator canon, TfsSvc.Hold hold,
+        Consumer<Supplier<String[]>> notices, Function<String, CompletableFuture<JsonObject>> fetch, BooleanSupplier busy,
+        Consumer<String> opener, IntPredicate odd)
+    {
+        tfs.hold = hold;
+        tfs.notices = notices;
+        tfs.fetch = fetch;
+        tfs.busy = busy;
+        tfs.opener = opener;
+        TfsWatch w = new TfsWatch(client, canon, tfs, hold, odd);
+        w.now = tfs.now;
+        return w;
+    }
+
+    /** Team From Scratch boards are read with {@code fetch}. */
+    public void boards(BiFunction<String, String, CompletableFuture<PvpApi.Feed>> fetch)
+    {
+        boards = fetch;
+    }
+
+    /** Event {@code tid}'s board file, sent with {@code etag}; {@code null} for no file. */
+    public CompletableFuture<PvpApi.Feed> board(String tid, String etag)
+    {
+        return boards.apply(tid, etag);
+    }
+
+    /** Team From Scratch's gains for the +GP text go to {@code sink}. */
+    public void gains(BiConsumer<String, Long> sink)
+    {
+        tfs.gains = sink;
     }
 
     private void onReconnect()
     {
         status();
+        tfs.resend();
         String sub = subscribedTo;
         if (sub != null) subscribe(sub);
         // The sub-tab re-asks for the list it could not send while
@@ -129,7 +176,7 @@ public class TourneySvc
 
     public void list()
     {
-        socket.send("tournament/list", new JsonObject());
+        socket.send("tournament/list", caps(new JsonObject(), "tfs1", "tfs2"));
     }
 
     private static JsonArray caps()
@@ -137,6 +184,14 @@ public class TourneySvc
         var a = new JsonArray();
         a.add("gear1");
         return a;
+    }
+
+    private static JsonObject caps(JsonObject d, String... c)
+    {
+        var a = new JsonArray();
+        for (String s : c) a.add(s);
+        d.add("caps", a);
+        return d;
     }
 
     public void register(String tournamentId, String region)
@@ -154,9 +209,7 @@ public class TourneySvc
 
     public void status()
     {
-        var d = new JsonObject();
-        d.add("caps", caps());
-        socket.send("tournament/status", d);
+        socket.send("tournament/status", caps(new JsonObject(), "gear1", "tfs1", "tfs2"));
     }
 
     public void subscribe(String tournamentId)
@@ -174,7 +227,7 @@ public class TourneySvc
     {
         JsonObject d = withId(tournamentId);
         d.addProperty("deltas", 1);
-        socket.send("tournament/subscribe", d);
+        socket.send("tournament/subscribe", caps(d, "tfs1", "tfs2"));
     }
 
     public void unsubscribe(String tournamentId)
@@ -237,13 +290,20 @@ public class TourneySvc
     // ---- inbound ----
     private void handleList(JsonObject d)
     {
+        clock(d);
+        List<Tourney> rows = Tourney.listOf(optArray(d, "tournaments")), tfsRows = Tourney.listOf(optArray(d, "tfs"));
+        fire(l -> l.onTournamentList(rows));
+        fire(l -> l.onTfsList(tfsRows));
+    }
+
+    /** The service's time from {@code d}'s {@code now}, the server's epoch seconds, when it carries one. */
+    private void clock(JsonObject d)
+    {
         long now = optLong(d, "now", 0L);
         if (now > 0)
         {
             offset = now * 1000L - mono.getAsLong();
         }
-        List<Tourney> rows = Tourney.listOf(optArray(d, "tournaments"));
-        fire(l -> l.onTournamentList(rows));
     }
 
     private void handleRegistered(JsonObject d)
@@ -252,6 +312,14 @@ public class TourneySvc
         JsonObject o = optObject(d, "tournament");
         JsonObject meeting = optObject(d, "meeting");
         if (o != null && meeting != null && Tourney.meetingWorld(o) == null) o.add("meeting", meeting);
+        // a late join or a re-entry names the round it plays from
+        String join = optBool(d, "late", false) ? "late" : optBool(d, "reentry", false) ? "reenter" : null;
+        int round = optInt(d, "round", 0);
+        if (o != null && join != null && round > 0)
+        {
+            o.addProperty("my_join", join);
+            o.addProperty("join_round", round);
+        }
         Tourney t = Tourney.fromJson(o);
         if (t == null) return;
         String status = optString(optObject(d, "registration"), "status", "registered");
@@ -267,9 +335,11 @@ public class TourneySvc
 
     private void handleState(JsonObject d)
     {
+        clock(d);
         List<Tourney> regs = Tourney.listOf(optArray(d, "registrations"));
         JsonObject a = optObject(d, "active");
         LiveTourney active = LiveTourney.fromJson(a);
+        if (active != null && active.isRunning()) tfs.opening(active.tournamentId);
         fire(l -> l.onTournamentState(regs, active));
         JsonObject end = optObject(a, "round_end");
         if (active != null && end != null) roundEnd(active.tournamentId, end);
@@ -344,6 +414,7 @@ public class TourneySvc
         {
             return;
         }
+        tfs.opening(tid);
         fire(l -> l.onMatchAssigned(s));
     }
 
@@ -369,6 +440,7 @@ public class TourneySvc
         String tid = tid(d);
         int round = optInt(d, "round", 0);
         boolean noShow = "no_show".equals(optString(d, "reason"));
+        tfs.opening(tid);
         fire(l -> l.onBye(tid, round, noShow));
     }
 
@@ -458,6 +530,15 @@ public class TourneySvc
         String tid = tid(d), result = optString(d, "result"), winner = optString(d, "winner_name");
         int round = optInt(d, "round", 0);
         if (!tid.isEmpty()) fire(l -> l.onResultChanged(tid, round, result, winner));
+    }
+
+    /** The round's text and whether it offers I'm here; dropped without both ids or the text. */
+    private void handleWorldWarning(JsonObject d)
+    {
+        String tid = tid(d), sid = optString(d, "series_id"), text = Tourney.textOf(d, "text");
+        int round = optInt(d, "round", 0);
+        boolean here = optBool(d, "here", false);
+        if (!tid.isEmpty() && !sid.isEmpty() && text != null) fire(l -> l.onWorldWarning(tid, sid, round, text, here));
     }
 
     private void handleError(JsonObject d)

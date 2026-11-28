@@ -6,7 +6,6 @@ import com.pvp.leaderboard.*;
 import com.pvp.leaderboard.cache.*;
 import com.pvp.leaderboard.config.*;
 import com.pvp.leaderboard.lobby.*;
-import com.pvp.leaderboard.queue.*;
 import com.pvp.leaderboard.service.*;
 import com.pvp.leaderboard.tournament.*;
 import com.pvp.leaderboard.util.*;
@@ -49,35 +48,27 @@ public class Dashboard extends PluginPanel
     private JScrollPane topScroll;
     private JPanel statsBox;
 
-    // Top-level navigation: Discord | FAQ; with FAQ open Top Players | Ranks,
-    // Website and Matchmaking, else Performance; then Events | Player Lookup.
+    // Top-level navigation: Discord | FAQ; with FAQ open Top Players | Ranks
+    // and Website; Events | Player Lookup; then Performance.
     // Each tab shows one card.
-    private static final String CARD_LOBBY = "matchmaking";
     private static final String CARD_LOOKUP = "lookup";
     private static final String CARD_TOURNEY = "tournaments";
     private static final String CARD_PERF = "performance";
+    private static final String CARD_HELP = "search-help";
     private static final Color BLURPLE = new Color(88, 101, 242);
-    private JButton tabLobbyBtn;
     private JButton tabLookupBtn;
     private JButton tabTourneys;
     private JButton tabPerf;
     private JButton faqBtn;
     private JPanel faqBox;
+    private JButton tabSearchHelp;
+    private JComponent searchHelp;
     private CardLayout viewCards;
     private JPanel viewBox;
     /** The card {@link #showCard} showed last. */
     private String activeCard = CARD_LOOKUP;
-    /** Whether this panel is on screen (the sidebar open with this panel's
-     *  tab selected); replaceable in tests. */
-    private BooleanSupplier panelOpen = this::isShowing;
-    /** Between RuneLite's {@link #onActivate} and {@link #onDeactivate}. */
-    private boolean shown;
 
     static final String OFF_TOOLTIP = "Events are turned off in the plugin settings";
-    /** The Matchmaking card itself: the queue view. Held as a field so the
-     *  dashboard can wire the profile-click → Player Lookup tab callback
-     *  after construction. */
-    private MatchmakingLobbyPanel lobbyCard;
 
     // The Tournaments card: a greyed placeholder until setTournamentService()
     // wires an available service, which swaps in the live TourneyPanel
@@ -88,11 +79,9 @@ public class Dashboard extends PluginPanel
     private Runnable countsHook;
     /** What {@link #tourneyPanel} was last told by {@code setShowing}. */
     private boolean tourneyShown;
+    /** The side panel is open on this plugin. */
+    private boolean onScreen = true;
     private BooleanSupplier combatCheck;
-
-    /** Block / Unblock toggle that lives just above {@link #playerLabel}.
-     *  Hidden until a non-self player has been searched. */
-    private JButton blockBtn;
 
     // State
     private String lookupId = null;
@@ -101,28 +90,19 @@ public class Dashboard extends PluginPanel
 
     private static final int PAGE_SIZE = 100;
 
-    /** The lobby transport ({@code WebSocketLobbyService} in production). */
-    private final LobbyService lobbyService;
-
-    /** Match-count gate driving {@link MatchmakingLobbyPanel}'s per-style
-     *  lock state ({@code ProfileGate} in production, auto
+    /** The match counts the Events tab reads ({@code ProfileGate} in production, auto
      *  refreshed every hour via {@link PvpApi}). */
     private final JoinGate joinGate;
 
-    /** Persistence for the gate's selections (region / rank-slider bounds /
-     *  the Show streaks choice): the Guice-provided ConfigManager-backed
+    /** The saved region and the Show streaks choice: the Guice-provided ConfigManager-backed
      *  {@link LobbyPrefs} in production, the in-memory variant in tests. */
     private final LobbyPrefs lobbyPrefs;
 
-    public Dashboard(PvPLeaderboardPlugin plugin, PvpApi pvpApi,
-                          LobbyService lobbyService,
-                          JoinGate joinGate,
-                          LobbyPrefs lobbyPrefs)
+    public Dashboard(PvPLeaderboardPlugin plugin, PvpApi pvpApi, JoinGate joinGate, LobbyPrefs lobbyPrefs)
     {
         this.plugin = plugin;
         this.pvpApi = pvpApi;
         this.joinGate = joinGate;
-        this.lobbyService = lobbyService;
         this.lobbyPrefs = lobbyPrefs;
 
         setLayout(new BorderLayout());
@@ -145,13 +125,12 @@ public class Dashboard extends PluginPanel
         loginPanel = left(new LoginPanel(this::loadMatches));
 
         // 1. Navigation, always on top: Discord | FAQ; the FAQ rows (Top
-        // Players | Ranks, Website, Matchmaking) or Performance; Events |
-        // Player Lookup.
+        // Players | Ranks, Website); Events | Player Lookup; Performance.
         mainPanel.add(left(createLinks()));
         mainPanel.add(left(createFaq()));
-        mainPanel.add(left(createPerfRow()));
         mainPanel.add(vgap(4));
         mainPanel.add(left(createNav()));
+        mainPanel.add(left(createPerfRow()));
         mainPanel.add(vgap(6));
 
         // 3. Card-switched view container: one card per tab. It is as tall as
@@ -181,12 +160,6 @@ public class Dashboard extends PluginPanel
         // The search box.
         statsBox.add(loginPanel);
         statsBox.add(vgap(16));
-
-        // Block Player toggle — directly above the player name label so the
-        // affordance is obvious ("this is the person you're about to block").
-        // Hidden until a player is selected (and never for self); its words
-        // and tooltip come from refreshBlock.
-        blockBtn = colBtn("Block Player", e -> handleBlockPlayerToggle(), 4);
 
         playerLabel = bold(new JLabel(), 18f);
         playerLabel.setHorizontalAlignment(SwingConstants.CENTER);
@@ -262,18 +235,6 @@ public class Dashboard extends PluginPanel
         lookupCard.add(tierScroll);
         lookupCard.add(topScroll);
 
-        // The Matchmaking card is the queue view itself. Production wiring uses
-        // the injected LobbyService (the real WebSocketLobbyService) + the
-        // ConfigManager-backed LobbyPrefs so gate selections persist
-        // across plugin restarts.
-        lobbyCard = new MatchmakingLobbyPanel(lobbyService, joinGate, lobbyPrefs);
-        lobbyCard.setShownHook(this::onMatchShown);
-        // Eager game-state signal: flips true the instant GameState.LOGGED_IN
-        // fires, well before profileGate.onLogin() (which waits 10 ticks for
-        // the local player name to resolve). Drives the gate's three-phase
-        // notice — "Please log into the game" → "Loading…" → fully-built gate.
-        lobbyCard.setInGame(plugin::isInGame);
-
         // The Tournaments card while tournaments are off: a one-line hint.
         tourneyStub = new JPanel(new BorderLayout());
         var tphint = new JLabel(OFF_TOOLTIP, SwingConstants.CENTER);
@@ -283,7 +244,6 @@ public class Dashboard extends PluginPanel
 
         perfView.setName("performance-view");
 
-        viewBox.add(lobbyCard, CARD_LOBBY);
         viewBox.add(lookupCard, CARD_LOOKUP);
         viewBox.add(tourneyStub, CARD_TOURNEY);
         viewBox.add(perfView, CARD_PERF);
@@ -383,7 +343,7 @@ public class Dashboard extends PluginPanel
         return nav;
     }
 
-    /** The rows FAQ shows: Top Players | Ranks, Website, Matchmaking. Hidden until FAQ is pressed. */
+    /** The rows FAQ shows: Top Players | Ranks, Website, How to search performance. Hidden until FAQ is pressed. */
     private JPanel createFaq()
     {
         faqBox = new JPanel();
@@ -396,11 +356,15 @@ public class Dashboard extends PluginPanel
         ranks.add(tierToggle);
         JPanel site = navRow("nav-website", 1);
         site.add(linkBtn("Website", "Open the website", PvpConsts.SITE_URL));
-        JPanel queue = navRow("nav-matchmaking", 1);
-        tabLobbyBtn = makeTab("Matchmaking", false);
-        tabLobbyBtn.addActionListener(e -> setActiveTab(CARD_LOBBY));
-        queue.add(tabLobbyBtn);
-        for (JPanel row : new JPanel[]{ranks, site, queue})
+        JPanel help = navRow("nav-search-help", 1);
+        tabSearchHelp = makeTab("How to search performance", false);
+        tabSearchHelp.addActionListener(e -> {
+            if (searchHelp == null) viewBox.add(searchHelp = com.pvp.leaderboard.perf.SearchHelp.view(), CARD_HELP);
+            setActiveTab(CARD_HELP);
+            setActiveNav(tabSearchHelp);
+        });
+        help.add(tabSearchHelp);
+        for (JPanel row : new JPanel[]{ranks, site, help})
         {
             faqBox.add(vgap(4));
             faqBox.add(left(row));
@@ -409,7 +373,7 @@ public class Dashboard extends PluginPanel
         return faqBox;
     }
 
-    /** The Performance row, under FAQ's rows when they show. */
+    /** The Performance row, under Events | Player Lookup. */
     private JPanel createPerfRow()
     {
         var perfBox = new JPanel();
@@ -424,7 +388,7 @@ public class Dashboard extends PluginPanel
         return perfBox;
     }
 
-    /** FAQ open: its rows show; closed: they hide. A view whose tab closing hides (Matchmaking, Top Players, Ranks)
+    /** FAQ open: its rows show; closed: they hide. A view whose tab closing hides (Top Players, Ranks)
      *  gives way to Player Lookup. */
     private void setFaq(boolean open)
     {
@@ -435,11 +399,11 @@ public class Dashboard extends PluginPanel
         repaint();
     }
 
-    /** Matchmaking, Top Players or Ranks is the view on screen. */
+    /** Top Players, Ranks or the search examples is the view on screen. */
     private boolean faqViewShowing()
     {
-        return CARD_LOBBY.equals(activeCard)
-            || (CARD_LOOKUP.equals(activeCard) && (topScroll.isVisible() || tierScroll.isVisible()));
+        return CARD_LOOKUP.equals(activeCard) && (topScroll.isVisible() || tierScroll.isVisible())
+            || CARD_HELP.equals(activeCard);
     }
 
     private static JButton makeTab(String label, boolean active)
@@ -474,9 +438,7 @@ public class Dashboard extends PluginPanel
     }
 
     /** Single font size shared by every navigation button: the tabs and the
-     *  Discord, FAQ and Website buttons. Matches
-     *  {@code MatchmakingLobbyPanel.GATE_PT} so the whole sidepanel reads as
-     *  one consistent typographic block.
+     *  Discord, FAQ and Website buttons.
      *
      *  <p>16pt fits "Player Lookup" in its half-width tab cell on the
      *  default 215px sidepanel with ~6px slack. */
@@ -489,29 +451,6 @@ public class Dashboard extends PluginPanel
         viewCards.show(viewBox, key);
         viewBox.revalidate();
         syncTourneys();
-        syncRecent();
-    }
-
-    @Override
-    public void onActivate()
-    {
-        super.onActivate();
-        shown = true;
-        syncRecent();
-    }
-
-    @Override
-    public void onDeactivate()
-    {
-        super.onDeactivate();
-        shown = false;
-        syncRecent();
-    }
-
-    /** The Matchmaking tab is open while this panel is shown with that tab selected. */
-    private void syncRecent()
-    {
-        lobbyCard.watchRecent(shown && CARD_LOBBY.equals(activeCard));
     }
 
     /** The Show streaks switch: the rows, the button's words and the saved choice. */
@@ -527,23 +466,39 @@ public class Dashboard extends PluginPanel
         streaksBtn.setText(shown ? "Hide streaks" : "Show streaks");
     }
 
-    /** Tells the live Tournaments panel when it comes on screen (it re-syncs
+    /** Tells the live Tournaments panel when it comes on screen (its tab, with the side panel open: it re-syncs
      *  and subscribes to the standings) and when it leaves (it unsubscribes). */
     private void syncTourneys()
     {
-        boolean showing = tourneyPanel != null && CARD_TOURNEY.equals(activeCard);
+        boolean showing = tourneyPanel != null && onScreen && CARD_TOURNEY.equals(activeCard);
         if (tourneyPanel == null || showing == tourneyShown) return;
         tourneyShown = showing;
         tourneyPanel.setShowing(showing);
     }
 
+    /** RuneLite opened the side panel on this plugin. */
+    @Override
+    public void onActivate()
+    {
+        onScreen = true;
+        syncTourneys();
+    }
+
+    /** RuneLite closed the side panel, or showed another plugin's. */
+    @Override
+    public void onDeactivate()
+    {
+        onScreen = false;
+        syncTourneys();
+    }
+
     /** Single source of truth for the green active underline: stamps exactly
-     *  one of the six nav tabs (Performance, Events, Player Lookup,
-     *  Matchmaking, Top Players, Ranks) active and the rest inactive — so the
+     *  one of the five nav tabs (Performance, Events, Player Lookup,
+     *  Top Players, Ranks) active and the rest inactive — so the
      *  accent always tracks whatever the user clicked last. */
     private void setActiveNav(JButton active)
     {
-        for (JButton b : new JButton[]{tabLobbyBtn, tabLookupBtn, tabTourneys, tabPerf, tierToggle, topToggle})
+        for (JButton b : new JButton[]{tabLookupBtn, tabTourneys, tabPerf, tierToggle, topToggle, tabSearchHelp})
         {
             styleTab(b, active == b);
         }
@@ -559,20 +514,13 @@ public class Dashboard extends PluginPanel
         topScroll.setVisible(false);
         statsBox.setVisible(true);
         showCard(key);
-        JButton tab = CARD_LOBBY.equals(key) ? tabLobbyBtn
-            : CARD_TOURNEY.equals(key) ? tabTourneys
+        JButton tab = CARD_TOURNEY.equals(key) ? tabTourneys
             : CARD_PERF.equals(key) ? tabPerf
             : tabLookupBtn;
         setActiveNav(tab);
     }
 
-    // -------------------- Queue + tournaments wiring --------------------
-
-    /** Hands the queue transport to the lobby gate. */
-    public void setQueue(QueueService svc)
-    {
-        lobbyCard.setQueue(svc);
-    }
+    // -------------------- Tournaments wiring --------------------
 
     /** A service replaces the greyed placeholder with the live
      *  {@link TourneyPanel} and enables the Tournaments tab; {@code null}
@@ -592,6 +540,7 @@ public class Dashboard extends PluginPanel
         if (on)
         {
             tourneyPanel = new TourneyPanel(svc, () -> lobbyPrefs.getRegion("na-e"));
+            tourneyPanel.setRegionSaver(lobbyPrefs::setRegion);
             tourneyPanel.setSelf(plugin::getLocalName);
             tourneyPanel.setOnOpenProfile(this::openLookup);
             tourneyPanel.setRankLookup(pvpApi::getCardTier);
@@ -599,6 +548,7 @@ public class Dashboard extends PluginPanel
             tourneyPanel.setStandingsLoader(pvpApi::getTournamentStandings);
             tourneyPanel.setGameCheck(plugin::isInGame);
             tourneyPanel.setWorldCheck(plugin::loggedInWorld);
+            tourneyPanel.setIcons(plugin::applyIcon);
             if (combatCheck != null) tourneyPanel.setInCombatProvider(combatCheck);
             tourneyPanel.setMatchCountProvider(this::ownCount);
             countsHook = tourneyPanel::onCounts;
@@ -668,11 +618,9 @@ public class Dashboard extends PluginPanel
         countsHook = null;
     }
 
-    /** Plugin shutdown: shuts down the matchmaking panel and the
-     *  Tournaments tab. */
+    /** Plugin shutdown: shuts down the Tournaments tab. */
     public void shutdown()
     {
-        lobbyCard.shutdown();
         stopTourneys();
     }
 
@@ -695,32 +643,27 @@ public class Dashboard extends PluginPanel
         if (tourneyPanel != null) tourneyPanel.setGearCard(card);
     }
 
+    /** The Events tab's list of events, asked for again while that tab is on show. */
+    public void showEvents()
+    {
+        if (tourneyPanel != null) tourneyPanel.showList();
+    }
+
     public void showTourneys()
     {
         if (tourneyPanel != null) setActiveTab(CARD_TOURNEY);
+    }
+
+    /** The Events tab's Standings view of event {@code id}. */
+    public void showStandings(String id)
+    {
+        if (tourneyPanel != null) tourneyPanel.openStandings(id);
     }
 
     /** The tournament box's Register: the Events tab's own sign-up for {@code t}. */
     public void register(Tourney t)
     {
         if (tourneyPanel != null) tourneyPanel.register(t);
-    }
-
-    /** Replaces the on-screen check made before a queue match shows the
-     *  Matchmaking tab; {@code null} reads as not on screen. */
-    void setPanelOpen(BooleanSupplier provider)
-    {
-        panelOpen = provider == null ? () -> false : provider;
-    }
-
-    /** A queue match's Confirm card is up: shows the Matchmaking tab, with the
-     *  FAQ rows that hold its button, when this panel is on screen and another
-     *  tab is showing. Never opens the panel. */
-    private void onMatchShown()
-    {
-        if (CARD_LOBBY.equals(activeCard) || !GearKit.safe(panelOpen)) return;
-        setFaq(true);
-        setActiveTab(CARD_LOBBY);
     }
 
     // --- UI Creation Helpers ---
@@ -764,76 +707,14 @@ public class Dashboard extends PluginPanel
         if (id != null) loadMatches(id);
     }
 
-    /**
-     * Toggles the blocked state for the currently-displayed player.
-     * Updates the button label so the user gets immediate confirmation
-     * of the new state. The in-memory {@link BlockList}
-     * registry is consulted by the lobby roster filter.
-     */
-    private void handleBlockPlayerToggle()
-    {
-        // Read the id once so a concurrent loadMatches mid-click
-        // can't wire the wrong wire frame.
-        String playerId = lookupId;
-        if (playerId == null || playerId.isEmpty()) return;
-        boolean nowBlocked = BlockList.toggle(playerId);
-        // Send the toggle to the lobby, then update the matchmaking
-        // panel at once: the lobby/block_added echo lands 100–500 ms
-        // later and is a no-op then (onBlockAdded short-circuits when
-        // the id is already in the set).
-        if (nowBlocked)
-        {
-            lobbyService.blockById(playerId);
-            lobbyCard.onBlockAdded(playerId);
-        }
-        else
-        {
-            lobbyService.unblockById(playerId);
-            lobbyCard.onBlockRemoved(playerId);
-        }
-        refreshBlock(nowBlocked);
-    }
-
-    /** Updates the Block / Unblock button text + tooltip based on the
-     *  {@code blocked} state. Visibility is managed separately by
-     *  {@link #updateBlock(String)}. The Block state gets a
-     *  red text + red outline treatment to mark it as a destructive action;
-     *  Unblock reverts to default styling (the L&F's) because allowing
-     *  invites again is not destructive. */
-    private void refreshBlock(boolean blocked)
-    {
-        Color danger = new Color(0xd04545);
-        blockBtn.setText(blocked ? "Unblock Player" : "Block Player");
-        blockBtn.setToolTipText(blocked ? "Allow this player to send you matchmaking invites again"
-            : "Block this player from sending you matchmaking invites");
-        blockBtn.setForeground(blocked ? null : danger);
-        blockBtn.setBorder(blocked ? UIManager.getBorder("Button.border")
-            : createCompoundBorder(createLineBorder(danger, 1), pad(2, 6, 2, 6)));
-    }
-
-    /** Shows the Block / Unblock toggle for a non-self lookup ({@code id} is
-     *  normalised), hides it otherwise (you can't block yourself). Called
-     *  from {@link #loadMatches(String)}'s UI reset. */
-    private void updateBlock(String id)
-    {
-        boolean show = id != null && !id.isEmpty() && !isSelf(id);
-        blockBtn.setVisible(show);
-        if (show)
-        {
-            refreshBlock(BlockList.isBlocked(id));
-        }
-    }
-
     // --- Data Loading ---
 
     /** Forwards a {@code GameStateChanged} signal from the plugin to
-     *  the matchmaking panel so the lobby-gate notice can flip
-     *  between "Please log into the game" and "Loading…" without
+     *  the Events tab so its login notice flips without
      *  waiting for the 10-tick {@link JoinGate#onLogin()}
      *  delay. */
     public void syncLogins()
     {
-        lobbyCard.refreshGate();
         if (tourneyPanel != null)
         {
             tourneyPanel.refreshLogin();
@@ -844,13 +725,6 @@ public class Dashboard extends PluginPanel
     public void loginReady()
     {
         invokeLater(() -> { if (tourneyPanel != null) tourneyPanel.onConnected(); });
-    }
-
-    /** Forwards the match-found popup notifier from the plugin lifecycle
-     *  layer to the matchmaking panel. */
-    public void setMatchFoundNotifier(MatchmakingLobbyPanel.MatchAlert notifier)
-    {
-        lobbyCard.setMatchFoundNotifier(notifier);
     }
 
     /**
@@ -878,7 +752,7 @@ public class Dashboard extends PluginPanel
      * <p>Kept separate from {@link #loadMatches(String)} on purpose:
      * loadMatches is also invoked by auto-paths (login, game events,
      * refresh) where forcibly switching tabs would yank focus away from the
-     * Matchmaking Lobby unexpectedly. Right-click menu = explicit intent =
+     * tab on screen. Right-click menu = explicit intent =
      * tab switch is desired; everything else = silent background load.
      */
     public void openLookup(String playerId)
@@ -913,7 +787,6 @@ public class Dashboard extends PluginPanel
             streaksBtn.setVisible(true);
             historyBtn.setVisible(false);
             advancedToggle.setVisible(false);
-            updateBlock(lookupId);
             resetUi();
         };
         if (isEventDispatchThread()) {

@@ -31,6 +31,10 @@ public final class Tourney
     public final long prizePoolGp;
     public final boolean pluginRequired;
     public final boolean lateJoins;
+    /** {@code my_join}: "late" or "reenter" when this viewer's press joins late or re-enters; {@code null} otherwise. */
+    public final String myJoin;
+    /** {@code join_round}: the round a late join or a re-entry plays from; 0 when absent. */
+    public final int joinRound;
     public final int minGames;
     /** The host ({@code creator_name}); {@code null} when the row does not carry it. */
     public final String creatorName;
@@ -48,6 +52,8 @@ public final class Tourney
     public final String meetingPlace;
     /** {@code ended_at} of a finished event (the history route), 0 when absent. */
     public final long endedAt;
+    /** A running Team From Scratch event's end in epoch seconds, 0 otherwise. */
+    public final long endsAt;
 
     /** One bucket's entry of {@code rank_limits}: rank indices (0 = Bronze 3 … 24 = 3rd Age), {@code -1} = that bound is not set. */
     public static final class RankLimit
@@ -87,6 +93,8 @@ public final class Tourney
         prizePoolGp = optLong(o, "prize_pool_gp", 0L);
         pluginRequired = optBool(o, "plugin_required", true);
         lateJoins = optBool(o, "mid_event_joins", false);
+        myJoin = optString(o, "my_join", null);
+        joinRound = optInt(o, "join_round", 0);
         minGames = optInt(o, "min_games", 0);
         creatorName = optString(o, "creator_name", null);
         rankLimits = limitsFrom(o);
@@ -98,6 +106,12 @@ public final class Tourney
         meetingWorld = meetingWorld(o);
         meetingPlace = meetingPlace(o);
         endedAt = optLong(o, "ended_at", 0L);
+        endsAt = optLong(o, "ends_at", 0L);
+    }
+
+    public boolean isTfs()
+    {
+        return "tfs".equals(format);
     }
 
     /** {@code meeting.world} of an object, as "W578"; {@code null} without one. */

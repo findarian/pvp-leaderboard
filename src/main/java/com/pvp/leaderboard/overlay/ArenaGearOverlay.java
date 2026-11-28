@@ -201,7 +201,7 @@ public class ArenaGearOverlay extends Overlay
     {
         if (v.kit == null || v.diff == null) return UNREAD_TOOLTIP;
         if (v.stale()) return STALE_TOOLTIP;
-        return "Your kit doesn't match the tournament set (" + v.diff.summary() + ") — see the PvP Leaderboard panel";
+        return "Your kit doesn't match the event set (" + v.diff.summary() + ") — see the PvP Leaderboard panel";
     }
 
     @Subscribe
@@ -279,7 +279,7 @@ public class ArenaGearOverlay extends Overlay
         }
     }
 
-    private static void outline(Graphics2D g, Rectangle r, Color color)
+    static void outline(Graphics2D g, Rectangle r, Color color)
     {
         if (r == null) return;
         g.setColor(color);

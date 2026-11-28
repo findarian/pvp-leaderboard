@@ -19,8 +19,10 @@ import net.runelite.api.*;
 import net.runelite.api.coords.*;
 import net.runelite.api.events.*;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.config.*;
+import net.runelite.client.util.Text;
 import static java.lang.System.*;
 import static java.util.concurrent.TimeUnit.*;
 
@@ -51,11 +53,19 @@ public class FightMonitor
     private static final int IDLE_TICKS = 16;
     private int gcTicks;
 
-    /** Death events from one game tick are settled together on the next tick. */
-    private int pendingDeathTick = -1;
-    private final Set<String> deadOpponents = new LinkedHashSet<>();
+    /** The tick the plugin was turned on in game, or -1; the players of hits that opened no fight since then
+     *  (name -> first and last tick). */
+    private int onTick = -1;
+    private final Map<String, int[]> early = new HashMap<>();
+
+    /** Death events settled together: from the first one's tick until no attack of a player who died on it can still
+     *  land ({@link #until}); each opponent's death tick; the local death's tick, killers, end items and tile. */
+    private int pendingDeathTick = -1, localTick;
+    private final Map<String, Integer> deadOpponents = new LinkedHashMap<>();
     private boolean localDied;
-    private String deathKiller;
+    private String deathKiller, otherKiller;
+    private FightItems localEnd;
+    private WorldPoint localTile;
 
     /** Wall-clock timestamp (ms) of the most recent inbound damage
      *  hitsplat where the attacker is identifiable as another Player
@@ -221,6 +231,67 @@ public class FightMonitor
         return isPinned ? RankBucket.TOURNAMENT : fightBucket;
     }
 
+    /** Turned on in game at {@code tick}: keeps it and drops every open fight. */
+    public void turnedOn(int tick)
+    {
+        offGame();
+        onTick = tick;
+        clearPendingDeaths();
+        activeFights.clear();
+        syncInCombat();
+    }
+
+    /** Forgets the turn-on tick, and the login is to settle again. */
+    public void offGame()
+    {
+        onTick = -1;
+        early.clear();
+        settled = Integer.MAX_VALUE;
+    }
+
+    /** The tick the login settles on, three ticks after the first tick back in the game. */
+    private int settled = Integer.MAX_VALUE;
+
+    /** {@code f}, or null when it misses a container the game had not sent before the login settled. */
+    private FightItems kept(FightItems f)
+    {
+        return f == null || f.whole || f.tick >= settled ? f : null;
+    }
+
+    /** Notes the players of a hit (damage or a zero) that may open no fight: a zero we dealt, or each player targeting
+     *  us when we are hit. */
+    private void early(Player on, Player self, int type, int amt, boolean mine)
+    {
+        if (onTick < 0 || !(amt > 0 ? type == HitsplatID.DAMAGE_ME || type == HitsplatID.DAMAGE_OTHER
+            : type == HitsplatID.BLOCK_ME || type == HitsplatID.BLOCK_OTHER)) return;
+        int t = client.getTickCount();
+        if (on != self)
+        {
+            if (amt == 0 && mine) note(on.getName(), t);
+            return;
+        }
+        for (Player p : players()) if (p != null && p != self && p.getInteracting() == self) note(p.getName(), t);
+    }
+
+    /** A hit with {@code name} on tick {@code t}: extends its note when within {@code IDLE_TICKS} of the last, else
+     *  starts one within 10 ticks of the turn-on tick. */
+    private void note(String name, int t)
+    {
+        if (name == null) return;
+        int[] n = early.get(name);
+        if (n != null && t - n[1] <= IDLE_TICKS) n[1] = t;
+        else if (t >= onTick && t - onTick <= 10) early.put(name, new int[] {t, t});
+        else early.remove(name);
+    }
+
+    /** Whether a fight opened with {@code name} on {@code tick} had its first hit within 10 ticks of the turn-on tick. */
+    private boolean cold(String name, int tick)
+    {
+        int[] n = early.remove(name);
+        int first = n != null && tick - n[1] <= IDLE_TICKS ? n[0] : tick;
+        return onTick >= 0 && first >= onTick && first - onTick <= 10;
+    }
+
     public void resetFight()
     {
         clearPendingDeaths();
@@ -296,6 +367,36 @@ public class FightMonitor
         {
             return null;
         }
+
+        /** The items read when the open fight with {@code opponent} began; null for none. */
+        default FightItems items(String opponent)
+        {
+            return null;
+        }
+
+        /** The last tick an attack of the local player ({@code ours}) or of {@code opponent} in their open fight,
+         *  started before {@code before}, can still land; -1 for none. */
+        default int inFlight(String opponent, boolean ours, int before)
+        {
+            return -1;
+        }
+
+        /** Whether a hit of the local player ({@code ours}) or of {@code opponent} in their open fight ended the other
+         *  player on {@code tick}. */
+        default boolean ended(String opponent, boolean ours, int tick)
+        {
+            return false;
+        }
+
+        /** The local player died, a player killed them, and no fight settled it. */
+        default void died()
+        {
+        }
+
+        /** The local player's special energy (0-1000), read at each GameTick. */
+        default void energy(int value)
+        {
+        }
     }
 
     @Setter private volatile PerfSink perfSink;
@@ -340,8 +441,20 @@ public class FightMonitor
         return figure(opponent, s -> s.dealt(opponent, singles));
     }
 
+    /** The fight's start items as the body's object: its own or the tracker's, whichever were read first; read before
+     *  {@link #perfOf} closes the tracker's fight. */
+    private JsonObject startOf(String opponent, FightEntry fe)
+    {
+        return json(FightItems.first(kept(fe.itemsStart), kept(figure(opponent, s -> s.items(opponent)))));
+    }
+
+    private static JsonObject json(FightItems items)
+    {
+        return items == null ? null : items.json();
+    }
+
     /** One of the tracker's figures for {@code opponent}'s open fight; null without the tracker or on a fault. */
-    private Long figure(String opponent, Function<PerfSink, Long> read)
+    private <T> T figure(String opponent, Function<PerfSink, T> read)
     {
         PerfSink sink = perfSink;
         try
@@ -482,6 +595,8 @@ public class FightMonitor
     {
         try
         {
+            if (settled == Integer.MAX_VALUE) settled = client.getTickCount() + 3;
+            energyOf();
             // Handle fight suppression ticks
             if (muteTicks > 0)
             {
@@ -492,7 +607,7 @@ public class FightMonitor
             oppMuteUntil.replaceAll((name, ticks) -> ticks - 1);
             oppMuteUntil.values().removeIf(ticks -> ticks < 1);
 
-            if (pendingDeathTick >= 0 && client.getTickCount() > pendingDeathTick)
+            if (pendingDeathTick >= 0 && client.getTickCount() > until())
             {
                 resolvePendingDeaths();
             }
@@ -584,6 +699,8 @@ public class FightMonitor
                     return;
                 }
             }
+
+            early(hitPlayer, localPlayer, hitsplatType, amt, isOwnHitsplat(hitsplatType, isMine));
 
             // Determine if this should start/continue a fight
             // For inbound damage (on us): any damage from opponent starts the fight
@@ -716,7 +833,7 @@ public class FightMonitor
             Player localPlayer = client.getLocalPlayer();
 
             int eventTick = client.getTickCount();
-            if (pendingDeathTick >= 0 && eventTick > pendingDeathTick)
+            if (pendingDeathTick >= 0 && eventTick > until())
             {
                 resolvePendingDeaths();
             }
@@ -726,10 +843,19 @@ public class FightMonitor
                 if (!localDied)
                 {
                     localDied = true;
-                    deathKiller = findKillerByDamage();
-                    if (deathKiller == null) deathKiller = findKiller(localPlayer);
-                    if (deathKiller == null) deathKiller = recentOpp();
-                    pendingDeathTick = eventTick;
+                    localTick = eventTick;
+                    deathKiller = killer(localPlayer, Collections.emptySet());
+                    otherKiller = killer(localPlayer, deadOpponents.keySet());
+                    if (pendingDeathTick < 0) pendingDeathTick = eventTick;
+                    String k = deathKiller, o = otherKiller;
+                    if (k == null) pvm(localPlayer);
+                    else
+                    {
+                        localEnd = FightItems.read(client, eventTick);
+                        localTile = selfPoint();
+                        tiles(activeFights.get(k), findPlayer(p -> k.equals(p.getName())));
+                        if (o != null && !o.equals(k)) tiles(activeFights.get(o), findPlayer(p -> o.equals(p.getName())));
+                    }
                 }
             }
             else
@@ -738,10 +864,12 @@ public class FightMonitor
                 if (name != null)
                 {
                     FightEntry fe = activeFights.get(name);
-                    if (fe != null && !fe.finalized && fe.damageDealt.get() > 0)
+                    if (fe != null && !fe.finalized && fe.damageDealt.get() > 0
+                        && deadOpponents.putIfAbsent(name, eventTick) == null)
                     {
-                        deadOpponents.add(name);
                         if (pendingDeathTick < 0) pendingDeathTick = eventTick;
+                        tiles(fe, player);
+                        fe.deathTile = tileOf(player);
                     }
                 }
             }
@@ -751,25 +879,131 @@ public class FightMonitor
         }
     }
 
+    /** Sends one socket frame ({@code cmd}, {@code data}); null sends nothing. */
+    @Setter private volatile BiPredicate<String, JsonObject> socket;
+
+    /** One {@code pvm/death} frame with the world, {@code me}'s tile ({@link #tileOf}) and the NPC's name
+     *  ({@link #npcName}) when there is one; nothing without a tile. */
+    void pvm(Player me)
+    {
+        WorldPoint p = tileOf(me);
+        BiPredicate<String, JsonObject> s = socket;
+        if (p == null || s == null) return;
+        JsonObject d = new JsonObject();
+        d.addProperty("world", client.getWorld());
+        d.addProperty("x", p.getX());
+        d.addProperty("y", p.getY());
+        d.addProperty("plane", p.getPlane());
+        String npc = npcName(me);
+        if (npc != null) d.addProperty("npc", npc);
+        s.test("pvm/death", d);
+    }
+
+    /** Of the NPCs targeting {@code me} with a name, the nearest's; else the name of the NPC {@code me} targets; else
+     *  {@code null}. */
+    private String npcName(Player me)
+    {
+        LocalPoint at = me.getLocalLocation();
+        WorldView wv = client.getTopLevelWorldView();
+        Iterable<? extends NPC> npcs = wv == null || at == null ? null : wv.npcs();
+        String best = null;
+        int near = Integer.MAX_VALUE;
+        if (npcs != null) for (NPC n : npcs)
+        {
+            LocalPoint l = n.getLocalLocation();
+            String name = n.getInteracting() == me && l != null ? name(n) : null;
+            if (name != null && l.distanceTo(at) < near)
+            {
+                best = name;
+                near = l.distanceTo(at);
+            }
+        }
+        Actor t = me.getInteracting();
+        return best != null ? best : t instanceof NPC ? name((NPC) t) : null;
+    }
+
+    /** {@code n}'s name without tags or non-breaking spaces, trimmed, at most 64 characters; {@code null} when none is
+     *  left or one is unreadable. */
+    private static String name(NPC n)
+    {
+        String s = n.getName() == null ? "" : Text.removeTags(n.getName()).replace('\u00A0', ' ').trim();
+        if (s.isEmpty() || s.chars().anyMatch(c -> c < 32 || c == '<' || c == '>')) return null;
+        return s.length() > 64 ? s.substring(0, 64) : s;
+    }
+
+    /** Keeps the local player's tile, {@code opp}'s and the items (the fight's end) on {@code fe}, read now, once per
+     *  fight. */
+    private void tiles(FightEntry fe, Player opp)
+    {
+        if (fe == null || fe.myTile != null || fe.oppTile != null) return;
+        if (fe.itemsEnd == null) fe.itemsEnd = FightItems.read(client, client.getTickCount());
+        fe.myTile = selfPoint();
+        fe.oppTile = tileOf(opp);
+    }
+
+    /** The last tick the open deaths wait for: the first death's, or the last an attack started before it, of a player
+     *  who died on it, can still land. */
+    private int until()
+    {
+        int w = pendingDeathTick;
+        for (String o : activeFights.keySet())
+        {
+            if (localDied && localTick == pendingDeathTick) w = Math.max(w, flight(o, true));
+            if (Objects.equals(deadOpponents.get(o), pendingDeathTick)) w = Math.max(w, flight(o, false));
+        }
+        return w;
+    }
+
+    private int flight(String o, boolean ours)
+    {
+        Integer t = figure(o, s -> s.inFlight(o, ours, pendingDeathTick));
+        return t == null ? -1 : t;
+    }
+
+    private boolean ended(String o, boolean ours, int tick)
+    {
+        return Boolean.TRUE.equals(figure(o, s -> s.ended(o, ours, tick)));
+    }
+
+    /** Settles the open deaths: a death on another tick than the local one is a tie only when the hit of the player who
+     *  died first ended the other; a tie on two ticks carries the local end items and tile and the opponent's death
+     *  tile. */
     private void resolvePendingDeaths()
     {
         boolean died = localDied;
-        String killer = deathKiller;
-        WorldPoint gone = gonePoint;
-        Set<String> opponents = new LinkedHashSet<>(deadOpponents);
+        int lt = localTick;
+        String killer = deathKiller, other = otherKiller;
+        FightItems end = localEnd;
+        WorldPoint mine = localTile, gone = gonePoint;
+        Map<String, Integer> opponents = new LinkedHashMap<>(deadOpponents);
         clearPendingDeaths();
 
-        for (String opponent : opponents)
+        Set<String> tied = new HashSet<>();
+        for (Map.Entry<String, Integer> d : opponents.entrySet())
         {
-            endFightFor(opponent, died ? "tie" : "win", null);
+            String opponent = d.getKey();
+            int t = d.getValue();
+            if (died && (t == lt || (t > lt ? ended(opponent, true, t) : ended(opponent, false, lt))))
+            {
+                tied.add(opponent);
+                FightEntry fe = activeFights.get(opponent);
+                if (fe != null && t != lt)
+                {
+                    fe.itemsEnd = end;
+                    fe.myTile = mine;
+                    fe.oppTile = fe.deathTile;
+                }
+                endFightFor(opponent, "tie", null);
+            }
+            else if (!died || t < lt) endFightFor(opponent, "win", null);
         }
 
         if (died)
         {
-            if (killer != null && !opponents.contains(killer))
-            {
-                endFightFor(killer, "loss", null);
-            }
+            Integer kt = killer == null ? null : opponents.get(killer);
+            String k = kt != null && kt < lt && !tied.contains(killer) ? other : killer;
+            boolean lost = k != null && !tied.contains(k) && endFightFor(k, "loss", null);
+            if (!lost && tied.isEmpty() && killer != null) diedOf();
             resetFight();
         }
 
@@ -787,8 +1021,9 @@ public class FightMonitor
         pendingDeathTick = -1;
         deadOpponents.clear();
         localDied = false;
-        deathKiller = null;
-        gonePoint = null;
+        deathKiller = otherKiller = null;
+        localEnd = null;
+        localTile = gonePoint = null;
     }
 
     // ------------------------------------------------------------------
@@ -876,14 +1111,42 @@ public class FightMonitor
         done();
         fe.finalized = true;
         Long taken = takenOf(opp), dealt = dealtOf(opp, fe);
+        JsonObject start = startOf(opp, fe);
         Map<String, String> stats = perfOf(opp, "loss", tournamentBucketPin.getAsBoolean() ? "tournament" : null);
-        return finalizeLms(opp, client.getWorld(), fe, null, stats, taken, dealt);
+        return finalizeLms(opp, client.getWorld(), fe, null, stats, taken, dealt, start);
     }
 
-    private void endFightFor(String opponentName, String result, String forfeit)
+    /** Hands the tracker the local player's special energy; a tracker fault never stops the tick. */
+    private void energyOf()
+    {
+        PerfSink sink = perfSink;
+        try
+        {
+            if (sink != null) sink.energy(client.getVarpValue(VarPlayerID.SA_ENERGY));
+        }
+        catch (RuntimeException e)
+        {
+        }
+    }
+
+    /** Tells the tracker the local player died and no fight settled it. */
+    private void diedOf()
+    {
+        PerfSink sink = perfSink;
+        try
+        {
+            if (sink != null) sink.died();
+        }
+        catch (RuntimeException e)
+        {
+        }
+    }
+
+    /** Ends the fight with {@code opponentName} with {@code result}; false when there is no open fight with them. */
+    private boolean endFightFor(String opponentName, String result, String forfeit)
     {
         FightEntry fe = activeFights.get(opponentName);
-        if (fe == null || fe.finalized) return;
+        if (fe == null || fe.finalized) return false;
 
         if (opponentName.equals(forfeitOpp())) done();
         fe.finalized = true;
@@ -903,6 +1166,7 @@ public class FightMonitor
         }
         // Final recompute after all the kill-path mutations.
         syncInCombat();
+        return true;
     }
 
     /** Pure decision helper: should {@link #inboundHitMs}
@@ -942,12 +1206,17 @@ public class FightMonitor
         return wp != null && PvpConsts.isBountyArea(wp.getX(), wp.getY());
     }
 
-    /** The local player's world tile ({@link WorldPoint#fromLocalInstance}: the
-     *  template tile in an instance), or {@code null} without a player or location. */
+    /** The local player's world tile ({@link #tileOf}). */
     private WorldPoint selfPoint()
     {
-        Player lp = client.getLocalPlayer();
-        LocalPoint lpnt = lp == null ? null : lp.getLocalLocation();
+        return tileOf(client.getLocalPlayer());
+    }
+
+    /** {@code p}'s world tile ({@link WorldPoint#fromLocalInstance}: the template tile in an instance), or {@code null}
+     *  without a player or location. */
+    private WorldPoint tileOf(Player p)
+    {
+        LocalPoint lpnt = p == null ? null : p.getLocalLocation();
         return lpnt == null ? null : WorldPoint.fromLocalInstance(client, lpnt);
     }
 
@@ -1103,7 +1372,8 @@ public class FightMonitor
 
             String normReason = cleanReason(reason);
             CompletableFuture<Boolean> future =
-                finalizeLms(oppName, lastLmsWorld, fe, normReason, null, takenOf(oppName), dealtOf(oppName, fe));
+                finalizeLms(oppName, lastLmsWorld, fe, normReason, null, takenOf(oppName), dealtOf(oppName, fe),
+                    startOf(oppName, fe));
             if ("plugin_disabled".equals(normReason))
             {
                 markWarning();
@@ -1231,6 +1501,7 @@ public class FightMonitor
             .fightStartSpellbook(startBook)
             .fightEndSpellbook(endSpellbook)
             .wasInMulti(fe.wasInMulti)
+            .coldStart(fe.cold)
             .damageToOpponent(dealt != null ? dealt : fe.damageDealt.get())
             .damageFromOpponent(taken);
     }
@@ -1239,14 +1510,16 @@ public class FightMonitor
      *  player object is already gone at logout / shutdown). Spellbook is
      *  best-effort from the fight's start value. A {@code null} reason is a
      *  tournament forfeit's logout instead, with the fight's {@code stats}.
-     *  {@code taken} / {@code dealt}: the tracker's damage taken and dealt, read before the stats. */
+     *  {@code taken} / {@code dealt}: the tracker's damage taken and dealt, read before the stats; {@code start} the
+     *  start items, the only items sent. */
     private CompletableFuture<Boolean> finalizeLms(String opponentName,
                                                               int world,
                                                               FightEntry fe,
                                                               String reason,
                                                               Map<String, String> stats,
                                                               Long taken,
-                                                              Long dealt)
+                                                              Long dealt,
+                                                              JsonObject start)
     {
         String selfName = lastSelfName;
         if (selfName == null)
@@ -1256,7 +1529,8 @@ public class FightMonitor
         long endTs = currentTimeMillis() / 1000;
         String sb = getBookName(fe.startBook);
         var b = matchOf(selfName, opponentName, "loss", world, fe, taken, dealt, endTs, sb, sb)
-            .clientUniqueId(identitySvc.getClientUniqueId());
+            .clientUniqueId(identitySvc.getClientUniqueId())
+            .itemsStart(start);
         MatchResult match = (reason == null ? b.tournamentForfeit("logout").perf(stats) : b.lmsFreezeLogout(true).lmsFreezeReason(reason)).build();
         // Persist the pending-MMR marker BEFORE the fire-and-forget submit:
         // the player is logging out / disabling the plugin, so this session
@@ -1287,10 +1561,16 @@ public class FightMonitor
         String fightBucket = RankBucket.key(fb);
         String style = tournamentBucketPin.getAsBoolean() ? "tournament" : fightBucket;
         Long taken = takenOf(opponentName), dealt = dealtOf(opponentName, entry);
+        JsonObject start = startOf(opponentName, entry);
+        boolean won = "win".equals(result);
         MatchResult.MatchResultBuilder match = matchOf(selfName, opponentName, result, world, entry, taken, dealt, endTs, startBook,
             endSpellbook)
             .ffaPortal(ffaPortal)
             .bountyHunter(entry.wasInBounty)
+            .deathTile(won ? entry.oppTile : entry.myTile)
+            .killerTile(won ? entry.myTile : entry.oppTile)
+            .itemsStart(start)
+            .itemsEnd(json(kept(forfeit == null ? entry.itemsEnd : FightItems.read(client, client.getTickCount()))))
             .perf(perfOf(opponentName, result, style))
             .tournamentForfeit(forfeit);
 
@@ -1548,6 +1828,8 @@ public class FightMonitor
             if (v == null)
             {
                 v = new FightEntry(ts, sb, selfInMulti, currentTick);
+                v.cold = cold(k, currentTick);
+                v.itemsStart = FightItems.read(client, currentTick);
             }
             else
             {
@@ -1596,24 +1878,34 @@ public class FightMonitor
         return null;
     }
 
-    private String recentOpp()
+    /** The killer at the local death, leaving out {@code skip}: the most damage to the local player, else the player
+     *  attacking them, else the latest fight. */
+    private String killer(Player me, Set<String> skip)
+    {
+        String k = findKillerByDamage(skip);
+        if (k == null) k = findKiller(me);
+        return k == null || skip.contains(k) ? recentOpp(skip) : k;
+    }
+
+    private String recentOpp(Set<String> skip)
     {
         long best = -1L; String bestName = null;
         for (Map.Entry<String, FightEntry> e : activeFights.entrySet())
         {
             long la = e.getValue().activityMs;
-            if (la > best) { best = la; bestName = e.getKey(); }
+            if (la > best && !skip.contains(e.getKey())) { best = la; bestName = e.getKey(); }
         }
         return bestName;
     }
 
-    /** The opponent who dealt the most damage to us (at least 1), or null. */
-    private String findKillerByDamage()
+    /** The opponent who dealt the most damage to us (at least 1), leaving out {@code skip}, or null. */
+    private String findKillerByDamage(Set<String> skip)
     {
         String killer = null;
         long bestDmg = 0L;
         for (Map.Entry<String, FightEntry> e : activeFights.entrySet())
         {
+            if (skip.contains(e.getKey())) continue;
             long dmgReceived = e.getValue().damageReceived.get();
             if (dmgReceived > bestDmg)
             {
@@ -1729,6 +2021,13 @@ public class FightMonitor
         volatile long activityMs;
         volatile int activityTick;  // Track per-opponent combat activity in game ticks
         volatile boolean finalized;
+        /** The fight's first hit came within 10 ticks of the turn-on tick. */
+        volatile boolean cold;
+        /** The local player's and the opponent's tiles read at the fight's death, and the opponent's at their own death;
+         *  null before it or when not read. */
+        volatile WorldPoint myTile, oppTile, deathTile;
+        /** The items read when the fight opened and at its death; null when not read. */
+        volatile FightItems itemsStart, itemsEnd;
 
         // Per-fight damage tracking for multi-combat accuracy
         final AtomicLong damageDealt = new AtomicLong();    // Damage we dealt TO this opponent

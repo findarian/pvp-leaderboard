@@ -26,6 +26,16 @@ public final class StandingsRow
     public final String streamUrl;
     /** The row's key ({@code k}), {@code ""} without one. */
     final String k;
+    /** A Team From Scratch team's gp, -1 for any other row. */
+    public final long gp;
+    /** The row is a Team From Scratch team's: it has a gp, which may be below 0. */
+    public final boolean team;
+    /** A Team From Scratch team's members. */
+    public final List<String> members = new ArrayList<>();
+    /** A Team From Scratch team's banked gp, -1 for a row without it. */
+    public final long banked;
+    /** Its members, each with their rank from {@code ranks} when it has one: "Alice (Rune 2), Bob". */
+    public final String roster;
     private static final Pattern STREAM = Pattern.compile("[tk]:[A-Za-z0-9_]{1,25}");
 
     private StandingsRow(JsonObject o, int fallbackRank, List<String> tierLabels)
@@ -34,7 +44,7 @@ public final class StandingsRow
         int tier = optInt(o, "tier", -1);
         String label = tier >= 0 && tier < tierLabels.size() ? tierLabels.get(tier) : null;
         rank = optInt(o, "rank", fallbackRank);
-        displayName = optString(o, "display_name", acct.length() >= 8 ? acct.substring(0, 8) : acct);
+        displayName = optString(o, "display_name", optString(o, "name", acct.length() >= 8 ? acct.substring(0, 8) : acct));
         points = optDouble(o, "points", 0.0);
         wins = Math.max(0, optInt(o, "wins", 0));
         losses = Math.max(0, optInt(o, "losses", 0));
@@ -49,6 +59,20 @@ public final class StandingsRow
         streamUrl = stream == null || !STREAM.matcher(stream).matches() ? null
             : (stream.charAt(0) == 't' ? "https://www.twitch.tv/" : "https://kick.com/") + stream.substring(2);
         k = optString(o, "k");
+        long g = optLong(o, "gp", Long.MIN_VALUE);
+        team = g != Long.MIN_VALUE;
+        gp = team ? g : -1L;
+        banked = optLong(o, "banked", -1L);
+        JsonArray names = optArray(o, "members"), ranks = optArray(o, "ranks");
+        var who = new StringJoiner(", ");
+        for (int i = 0; i < names.size(); i++)
+        {
+            String m = str(names.get(i)), r = i < ranks.size() ? str(ranks.get(i)) : null;
+            if (m == null || m.trim().isEmpty()) continue;
+            members.add(m.trim());
+            who.add(r == null ? m.trim() : m.trim() + " (" + r + ")");
+        }
+        roster = who.toString();
     }
 
     /** The payload's {@code tier_labels} in order, a non-string entry as {@code null}; empty when absent. */

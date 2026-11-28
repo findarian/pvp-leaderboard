@@ -3,6 +3,7 @@ package com.pvp.leaderboard.overlay;
 import lombok.*;
 import java.awt.*;
 import java.awt.event.*;
+import java.util.function.*;
 import javax.inject.*;
 import lombok.extern.slf4j.*;
 import net.runelite.api.*;
@@ -14,16 +15,15 @@ import static java.awt.RenderingHints.*;
  * In-game warning popup shown after the player disabled the plugin
  * mid-fight in an LMS arena (a {@code plugin_disabled} freeze-log).
  *
- * <p>Painted in the same OSRS Collection-Log palette as
- * {@link MatchFoundNotificationOverlay} so the two popups visually
- * rhyme, with two differences:
+ * <p>Painted in the OSRS Collection-Log palette of {@link Popup}, at the
+ * tournament box's size and layout, with two differences from a toast:
  * <ul>
  *   <li>It carries an explicit <b>OK</b> button the user must click to
- *       acknowledge — it does not silently fade away like the
- *       match-found toast. (It still self-dismisses after the 10 s
+ *       acknowledge — it does not silently fade away like a
+ *       toast. (It still self-dismisses after the 10 s
  *       window as a safety net so it can never wedge on screen.)</li>
- *   <li>It is <b>not</b> config-gated or in-combat-suppressed — the
- *       whole point is that the user sees the ban warning.</li>
+ *   <li>It is <b>not</b> config-gated. It waits while the player is in
+ *       combat; its 10 s start when it shows.</li>
  * </ul>
  *
  * <p>The plugin calls {@link #showWarning()} on the next
@@ -44,25 +44,10 @@ public final class PluginDisableWarningOverlay extends Popup
     /** Total on-screen window (safety self-dismiss). */
     static final long VISIBLE_MS = 10_000L;
 
-    /** The warning copy. */
-    static final String[] BODY_LINES = {
-        "Turning off a plugin mid fight will",
-        "result in you being banned from",
-        "the plugin. Do not do it again.",
-    };
-    private static final String TITLE = "Warning";
-    private static final String OK_LABEL = "OK";
+    /** The title, then the warning. */
+    static final String[] LINES = {"Warning", "Turning off a plugin mid fight will result in you being banned from the plugin. Do not do it again."};
 
-    // ---- Geometry ----
-    private static final int POPUP_W = 340;
-    private static final int POPUP_H = 168;
-    private static final int TITLE_BAR_H = 38;
-    private static final int TOP_OFFSET = 22;
-    private static final float BODY_FONT_PT = 15f;
-    private static final int OK_W = 60;
-    private static final int OK_H = 24;
-    private static final int OK_MARGIN = 12;
-
+    /** When it started to show; -1 while it waits to show, 0 while it is not up. */
     private volatile long shownSince;
     /** OK-button screen bounds from the last paint; consulted by the
      *  mouse handler. Null when not showing / not yet painted. */
@@ -70,19 +55,23 @@ public final class PluginDisableWarningOverlay extends Popup
     /** Fired once on dismissal (OK click or timeout) — clears the
      *  config marker. */
     @Setter private volatile Runnable onDismiss;
+    /** True in a fight: it waits. */
+    @Setter private volatile BooleanSupplier busy = () -> false;
+    /** Its lines laid out as the tournament box lays out its own, at its first frame. */
+    private TourneyPopup.Box box;
 
     @Inject
     public PluginDisableWarningOverlay(Client client)
     {
-        super(client, log, "PluginDisableWarningOverlay", POPUP_W, TOP_OFFSET);
+        super(client, log, "PluginDisableWarningOverlay", TourneyPopup.W, TourneyPopup.TOP);
     }
 
-    /** Show the warning. Safe from any thread; a re-show while one is
+    /** Show the warning out of combat. Safe from any thread; a re-show while one is
      *  already visible simply restarts the 10 s window. */
     public void showWarning()
     {
         okBounds = null;
-        shownSince = System.currentTimeMillis();
+        shownSince = -1L;
     }
 
     /** Drop active state without firing the dismiss callback. Called on
@@ -125,49 +114,42 @@ public final class PluginDisableWarningOverlay extends Popup
         {
             return null;
         }
-        long elapsed = System.currentTimeMillis() - start;
+        if (busy.getAsBoolean())
+        {
+            shownSince = -1L;
+            okBounds = null;
+            return null;
+        }
+        long now = System.currentTimeMillis();
+        if (start < 0) shownSince = start = now;
+        long elapsed = now - start;
         if (elapsed >= VISIBLE_MS)
         {
             // Safety self-dismiss so the popup can never wedge on screen.
             dismiss();
             return null;
         }
-        return paint(g, fade(elapsed, VISIBLE_MS), null, POPUP_H, TITLE_BAR_H);
+        if (box == null)
+        {
+            box = new TourneyPopup.Box(false, null, null, null);
+            box.lines = LINES;
+            TourneyPopup.layout(box, g);
+        }
+        return paint(g, fade(elapsed, VISIBLE_MS), null, box.h, box.titleH);
     }
 
-    /** The title, the warning lines and the OK button. */
+    /** The title, the warning's lines and OK at the bottom right, as the tournament box draws its own. */
     @Override
     void paintBody(Graphics2D g, int x, int y, String text)
     {
         g.setRenderingHint(KEY_ANTIALIASING, VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(KEY_TEXT_ANTIALIASING,
-            VALUE_TEXT_ANTIALIAS_ON);
-
-        Font titleFont = FontManager.getRunescapeBoldFont();
-        g.setFont(titleFont);
-        FontMetrics tfm = g.getFontMetrics();
-        int titleW = tfm.stringWidth(TITLE);
-        int titleX = x + (POPUP_W - titleW) / 2;
-        int titleY = y + (TITLE_BAR_H + tfm.getAscent()) / 2 - 2;
-        g.setColor(TITLE_FG);
-        g.drawString(TITLE, titleX, titleY);
-
-        Font bodyFont = FontManager.getRunescapeBoldFont().deriveFont(BODY_FONT_PT);
-        g.setFont(bodyFont);
-        FontMetrics bfm = g.getFontMetrics();
-        g.setColor(BODY_FG);
-        int lineH = bfm.getHeight();
-        int startY = y + TITLE_BAR_H + 8 + bfm.getAscent();
-        for (int i = 0; i < BODY_LINES.length; i++)
-        {
-            String line = BODY_LINES[i];
-            int lw = bfm.stringWidth(line);
-            int lx = x + (POPUP_W - lw) / 2;
-            g.drawString(line, lx, startY + i * lineH);
-        }
-
+        g.setRenderingHint(KEY_TEXT_ANTIALIASING, VALUE_TEXT_ANTIALIAS_ON);
+        TourneyPopup.lines(g, box.title, FontManager.getRunescapeBoldFont(), TITLE_FG, x, y + TourneyPopup.PAD / 2);
+        TourneyPopup.lines(g, box.body, FontManager.getRunescapeFont(), BODY_FG, x, y + box.titleH + TourneyPopup.PAD / 2);
+        int w = g.getFontMetrics(FontManager.getRunescapeBoldFont()).stringWidth("OK") + 2 * TourneyPopup.PAD;
         // Record the screen-space bounds so the mouse handler can hit-test.
-        okBounds = button(g, x + (POPUP_W - OK_W) / 2, y + POPUP_H - OK_H - OK_MARGIN, OK_W, OK_H, OK_LABEL);
+        okBounds = button(g, x + TourneyPopup.W - TourneyPopup.PAD - w, y + box.h - TourneyPopup.PAD - TourneyPopup.BTN_H, w,
+            TourneyPopup.BTN_H, "OK");
     }
 
     /** Registered with RuneLite's mouse manager: a press on the OK button

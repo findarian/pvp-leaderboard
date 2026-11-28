@@ -1,6 +1,8 @@
 package com.pvp.leaderboard.service;
 
+import com.google.gson.JsonObject;
 import lombok.*;
+import net.runelite.api.coords.WorldPoint;
 
 @Getter
 @Builder
@@ -43,6 +45,9 @@ public class MatchResult
 
     private final boolean bountyHunter;
 
+    /** The fight's first hit came within 10 ticks of the plugin being turned on in game. */
+    private final boolean coldStart;
+
     /** The fight's performance stats ({@code pf_v}, {@code pf_op} .. {@code pf_gb}, {@code pf_oed}, {@code pf_log}, in
      *  order), or {@code null} when none were tracked; appended last. */
     private final java.util.Map<String, String> perf;
@@ -50,4 +55,10 @@ public class MatchResult
     /** {@code left}, {@code logout} or {@code opponent_left} for a tournament match ended without a death; {@code null}
      *  otherwise. */
     private final String tournamentForfeit;
+
+    /** The tile of the player who died and the other player's at that moment; null for none. */
+    private final WorldPoint deathTile, killerTile;
+
+    /** The worn items, the inventory and the rune pouch at the fight's start and end; null for none. */
+    private final JsonObject itemsStart, itemsEnd;
 }

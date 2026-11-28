@@ -18,13 +18,12 @@ import javax.inject.*;
  * they MUST be cheap or marshal to another thread themselves. The
  * existing pattern in the plugin uses {@code SwingUtilities.invokeLater}
  * to bounce to the EDT for any UI mutation; the lobby panel's
- * {@link com.pvp.leaderboard.lobby.LobbyService}/
- * {@link com.pvp.leaderboard.lobby.LobbyEventListener} contract requires
- * EDT delivery — the {@code WebSocketLobbyService} adapter does that
+ * listener contract requires
+ * EDT delivery — the subscribing service does that
  * marshalling so individual UI consumers don't have to.
  *
  * <p>Registrations are append-only for the life of the registered
- * service (typically the {@code @Singleton} {@code WebSocketLobbyService}).
+ * service (typically the {@code @Singleton} {@code TourneySvc}).
  * No unregister API yet — singleton services don't need one and
  * exposing one invites lifecycle bugs where stale callbacks live past
  * their owner.
@@ -45,7 +44,7 @@ public final class SocketBus
      * Subscribes {@code handler} to be invoked every time a server frame
      * with the given {@code cmd} arrives. Multiple subscribers per cmd
      * are allowed and called in registration order; the typical pattern
-     * is one subscriber per cmd (the {@code WebSocketLobbyService}).
+     * is one subscriber per cmd (the {@code TourneySvc}).
      */
     public synchronized void register(String cmd, Consumer<JsonObject> handler)
     {

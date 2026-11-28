@@ -11,8 +11,8 @@ import com.pvp.leaderboard.util.*;
  * is armed by {@code GameState.LOGGED_IN} and also by
  * {@code HOPPING}/{@code LOADING}; {@code LOADING} fires on every map
  * region load. The per-session part of the chain
- * ({@code profileGate.onLogin()}'s cache-bypassing {@code /user} fetch,
- * the heartbeat schedule restart) runs once per session.
+ * ({@code profileGate.onLogin()}'s cache-bypassing {@code /user} fetch)
+ * runs once per session.
  *
  * <p>Only the per-session work is gated on this. Genuinely per-hop work
  * (the overlay's self-rank refresh, which {@code onWorldHop}
@@ -20,9 +20,9 @@ import com.pvp.leaderboard.util.*;
  *
  * <p><b>Session boundary</b> is a real logout: {@link #onLogout()} is
  * driven from the {@code LOGIN_SCREEN} branch, alongside the existing
- * {@code profileGate.onLogout()} / {@code whitelistService.onLogout()}
- * teardown. A world hop never passes through {@code LOGIN_SCREEN}, which
- * is exactly why it should not re-init.
+ * {@code profileGate.onLogout()} teardown. A world hop never passes
+ * through {@code LOGIN_SCREEN}, which is exactly why it should not
+ * re-init.
  *
  * <p><b>Threading.</b> Confined to the client thread (both callers are
  * game-event handlers), so plain field access is sufficient.

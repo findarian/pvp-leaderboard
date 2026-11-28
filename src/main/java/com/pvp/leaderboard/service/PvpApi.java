@@ -337,6 +337,55 @@ public class PvpApi
         return apiGet(api("/tournament/standings").addQueryParameter("tournament_id", tournamentId.trim()).build());
     }
 
+    /** Event {@code tid}'s Team From Scratch board, the site's {@code /live/tfs/<tid>.json}, sent with
+     *  {@code If-None-Match: etag} when one is held: the file and its ETag on a 200; {@code null} for any other answer,
+     *  a body that is not a JSON object, or a failed request. */
+    public CompletableFuture<Feed> board(String tid, String etag)
+    {
+        var b = new Request.Builder().url(PvpConsts.SITE_URL + "/live/tfs/" + tid + ".json").header("User-Agent", PvpConsts.USER_AGENT).get();
+        if (etag != null)
+        {
+            b.header("If-None-Match", etag);
+        }
+        CompletableFuture<Feed> future = new CompletableFuture<>();
+        enqueue(b.build(), new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException e)
+            {
+                future.complete(null);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                try (Response res = response)
+                {
+                    JsonObject json = res.code() == 200 ? gson.fromJson(res.body().string(), JsonObject.class) : null;
+                    future.complete(json == null ? null : new Feed(json, res.header("ETag")));
+                }
+                catch (Exception e)
+                {
+                    future.complete(null);
+                }
+            }
+        });
+        return future;
+    }
+
+    /** A file and its ETag. */
+    public static final class Feed
+    {
+        public final JsonObject json;
+        public final String etag;
+
+        public Feed(JsonObject json, String etag)
+        {
+            this.json = json;
+            this.etag = etag;
+        }
+    }
+
     /** One GET of an API route with the client identifier: the JSON body on success, a failure otherwise. */
     private CompletableFuture<JsonObject> apiGet(HttpUrl url)
     {

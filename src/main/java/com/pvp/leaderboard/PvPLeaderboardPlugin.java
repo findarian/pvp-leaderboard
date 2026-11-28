@@ -6,7 +6,6 @@ import com.pvp.leaderboard.game.*;
 import com.pvp.leaderboard.lobby.*;
 import com.pvp.leaderboard.overlay.*;
 import com.pvp.leaderboard.perf.*;
-import com.pvp.leaderboard.queue.*;
 import com.pvp.leaderboard.service.*;
 import com.pvp.leaderboard.service.socket.*;
 import com.pvp.leaderboard.tournament.*;
@@ -35,6 +34,7 @@ import javax.inject.Inject;
 import javax.swing.Timer;
 import java.awt.event.MouseEvent;
 import java.util.List;
+import net.runelite.http.api.worlds.WorldType;
 
 @Slf4j
 @PluginDescriptor(
@@ -62,9 +62,6 @@ public class PvPLeaderboardPlugin extends Plugin
 	private RankOverlay rankOverlay;
 
 	@Inject
-	private MatchFoundNotificationOverlay matchPopup;
-
-	@Inject
 	private PluginDisableWarningOverlay warnOverlay;
 
 	@Inject
@@ -72,6 +69,12 @@ public class PvPLeaderboardPlugin extends Plugin
 
 	@Inject
 	private FightBoxOverlay fightBoxOverlay;
+
+	@Inject
+	private TfsValueOverlay tfsBox;
+
+	@Inject
+	private WorldService worldService;
 
 	@Inject
 	private WinStreakTracker winStreakTracker;
@@ -104,26 +107,16 @@ public class PvPLeaderboardPlugin extends Plugin
 	private FightMonitor fightMonitor;
 
 	@Inject
-	private WhitelistService whitelistService;
-
-	@Inject
 	private MemberFeed memberFeed;
 
 	@Inject
 	private SocketMgr socketMgr;
 
 	@Inject
-	private WebSocketLobbyService lobbySvc;
-
-	@Inject
 	private ProfileGate profileGate;
 
 	@Inject
 	private LobbyPrefs lobbyPrefs;
-
-	// The matchmaking queue + Swiss tournaments.
-	@Inject
-	private WebSocketQueueService queueSvc;
 
 	@Inject
 	private TourneySvc tourneySvc;
@@ -138,6 +131,9 @@ public class PvPLeaderboardPlugin extends Plugin
 
 	@Inject
 	private TournamentOpponentOverlay oppOverlay;
+
+	@Inject
+	private VisualSwitch visualSwitch;
 
 	/** Flips to the Tournament bucket when a round opens (config-gated);
 	 *  the switch back is the next ordinary fight. */
@@ -185,6 +181,8 @@ public class PvPLeaderboardPlugin extends Plugin
 	/** The tournament box and what it says: each round's pairing and the start reminders. */
 	private TourneyPopup tourneyPopup;
 	private TourneyAlerts alerts;
+	private TfsWatch tfsWatch;
+	private TfsGateOverlay tfsGate;
 	/** The player's last own hit, which holds the tournament box beside a fight with a player. */
 	private final HitClock hits = new HitClock(() -> System.nanoTime() / 1_000_000L);
 
@@ -206,14 +204,12 @@ public class PvPLeaderboardPlugin extends Plugin
 	private Dashboard dashPanel;
 	private NavigationButton navButton;
 	private int selfRankWait = -1;
-	private boolean heartbeatDue = false;
 
 	/** Gates the once-per-session half of the delayed init below. The
 	 *  same countdown is armed by LOGGED_IN and by HOPPING/LOADING,
 	 *  and LOADING fires on every map region load — see
 	 *  {@link InitTracker} for why re-running the profile
-	 *  fetch and heartbeat restart on those is both pointless and
-	 *  expensive. */
+	 *  fetch on those is both pointless and expensive. */
 	private final InitTracker initTracker = new InitTracker();
 
 	/** Set true when RuneLite fires {@link ClientShutdown}: {@link #onClientShutdown} has then submitted any
@@ -228,7 +224,7 @@ public class PvPLeaderboardPlugin extends Plugin
 
 	/** True the moment {@link GameState#LOGGED_IN} fires, i.e. eagerly —
 	 *  before the 10-tick name-resolve delay that gates {@code
-	 *  profileGate.onLogin()}. Lobby UI uses this to distinguish
+	 *  profileGate.onLogin()}. The Events tab uses this to distinguish
 	 *  "truly logged out (Please log into the game)" from "logged in
 	 *  but the player name + match counts haven't resolved yet
 	 *  (Loading\u2026)" so the brief startup window doesn't flash a
@@ -250,6 +246,12 @@ public class PvPLeaderboardPlugin extends Plugin
 	public int loggedInWorld()
 	{
 		return world;
+	}
+
+	/** Logged in, or a region load inside the game. */
+	private static boolean inGame(GameState s)
+	{
+		return s == GameState.LOGGED_IN || s == GameState.LOADING;
 	}
 
 	/** Client thread: logged in = the client's world; a region load keeps it; anything else (hopping, the login
@@ -289,25 +291,20 @@ public class PvPLeaderboardPlugin extends Plugin
 	@Override
 	protected void startUp() throws Exception
 	{
-		// Identity must be loaded BEFORE the socket service starts so
-		// the reconnect-replay handler has a UUID to send with
-		// lobby/join. The socket itself only opens on LOGGED_IN below
-		// — but lobbySvc.start() subscribes to push
-		// events and the connect-listener now so they're ready when
-		// the first frame arrives.
+		// The id is loaded before the tournament service subscribes to the
+		// socket; the socket itself opens on LOGGED_IN below.
 		identitySvc.load(this::getPluginDirectory);
 		eventBus.register(scenePlayers);
 		clientThread.invokeLater(() ->
 		{
 			scenePlayers.seed(client);
 			trackWorld(client.getGameState());
+			if (inGame(client.getGameState())) fightMonitor.turnedOn(client.getTickCount());
+			else fightMonitor.offGame();
 		});
-		lobbySvc.start();
-		// The queue + tournament transports subscribe to their pushes (and
-		// the reconnect re-sync) the same way. The session tracker feeds the
-		// bucket pin + the opponent outline; the auto-switch listener flips
-		// the bucket when a round opens.
-		queueSvc.start();
+		// The tournament transport subscribes to its pushes and the reconnect
+		// re-sync. The session tracker feeds the bucket pin + the opponent
+		// outline; the auto-switch listener flips the bucket when a round opens.
 		tourneySvc.start();
 		tourneySvc.addListener(oppTracker);
 		tourneySvc.addListener(worldReport);
@@ -318,10 +315,8 @@ public class PvPLeaderboardPlugin extends Plugin
 		// suppliers resolve at refresh time, not now, so it's fine that
 		// the local player isn't loaded yet.
 		profileGate.configure(this::getLocalName);
-		dashPanel = new Dashboard(this, pvpApi,
-			lobbySvc, profileGate, lobbyPrefs);
-		// The queue section and the Events tab; the in-combat probe drives tournament/in_combat.
-		dashPanel.setQueue(queueSvc);
+		dashPanel = new Dashboard(this, pvpApi, profileGate, lobbyPrefs);
+		// The Events tab; the in-combat probe drives tournament/in_combat.
 		dashPanel.setTournamentService(tourneySvc);
 		dashPanel.setTournamentInCombatProvider(fightMonitor::isInCombat);
 
@@ -337,28 +332,37 @@ public class PvPLeaderboardPlugin extends Plugin
 		// @Nullable) or the plugin does not load, so none is null here.
 		overlayManager.add(rankOverlay);
 
-		// Match-found popup overlay — drawn the moment a matchmaking
-		// fight locks in (lobby/fight_proposed) so the user notices
-		// even when they're not watching the sidepanel. Config-gated
-		// internally.
-		overlayManager.add(matchPopup);
-		dashPanel.setMatchFoundNotifier(matchPopup::showMatch);
-
 		// LMS plugin-disable ban warning popup. Its mouse adapter is
 		// registered so its OK button is clickable; the dismiss callback
 		// clears the persisted pending-warning marker so it shows exactly
 		// once per offense (the overlay logs and swallows anything the
-		// callback throws). Not config-gated — a ban warning must always
-		// surface.
+		// callback throws). Not config-gated; it waits out a fight, as the
+		// tournament box does.
 		overlayManager.add(warnOverlay);
 		warnOverlay.setOnDismiss(() -> configManager.unsetConfiguration(
 			FightMonitor.CONFIG_GROUP, FightMonitor.LMS_WARN_KEY));
+		warnOverlay.setBusy(this::busy);
 		// The tournament box: never shown in combat; every pairing and reminder is also a chat line, the reminders timed by
 		// the server's clock. A reminder's Register signs up as the Events tab does and opens the side panel on Events.
-		tourneyPopup = new TourneyPopup(client, config, configManager, () -> fightMonitor.isInCombat() || hits.recent(), System::currentTimeMillis);
+		tourneyPopup = new TourneyPopup(client, config, configManager, this::busy, System::currentTimeMillis);
 		overlayManager.add(tourneyPopup);
 		alerts = new TourneyAlerts(tourneySvc, tourneyPopup, this::chat, tourneySvc::nowMs, this::registerFromBox);
 		tourneySvc.addListener(alerts);
+		// Team From Scratch: the running event's gate box, notices and price files; out of combat the side panel opens on
+		// Events at an event the player is in, on a Team From Scratch event's Standings; its gains go to the +GP text and
+		// its boards are the site's board files.
+		tfsWatch = tourneySvc.tfsWatch(client, itemManager::canonicalize, tourneyPopup::hold, tourneyPopup::notice, u -> pvpApi.getShard(u, false),
+			this::busy, t -> SwingUtilities.invokeLater(() ->
+			{
+				dashPanel.showStandings(t);
+				openTourneys();
+			}), this::odd);
+		tourneySvc.gains(rankOverlay::showGp);
+		tourneySvc.boards(pvpApi::board);
+		eventBus.register(tfsWatch);
+		// The red boxes on the inventory's items and the Equipment tab while the gate asks for a deposit.
+		tfsGate = new TfsGateOverlay(client, tfsWatch);
+		overlayManager.add(tfsGate);
 		mouseManager.registerMouseListener(popupMouse);
 
 		// The outline around the current tournament opponent: the tracker
@@ -374,12 +378,6 @@ public class PvPLeaderboardPlugin extends Plugin
 		// The open tournament match, for the forfeits.
 		fightMonitor.setTourneyMatch(oppTracker::getActiveSeries);
 
-		// One-shot startup diagnostic: the in-combat suppression toggle and
-		// whether each overlay's provider is wired. Pairs with the per-popup
-		// DEBUG lines emitted by the overlay {@code showInvite} /
-		// {@code showMatch} entry points and the rate-limited
-		// {@code FightMonitor.isInCombat} decision log.
-
 		// The movable kill-streak box. Config-gated inside the
 		// overlay. Each fight feeds the streak tracker, then the side panel's
 		// streak line; the panel exists from here on and is never nulled.
@@ -387,6 +385,8 @@ public class PvPLeaderboardPlugin extends Plugin
 		setOnce("fightBoxOneDone", "fightBoxMax", "1");
 		overlayManager.add(winStreakOverlay);
 		overlayManager.add(fightBoxOverlay);
+		overlayManager.add(tfsBox);
+		visualSwitch.settle();
 		dashPanel.setWinStreakTracker(winStreakTracker);
 		fightMonitor.setStreakSink((bucketKey, result) ->
 		{
@@ -403,6 +403,8 @@ public class PvPLeaderboardPlugin extends Plugin
 		// The stored fights, read once off the client thread; the post-fight lookup's row adds the rating change.
 		executor.execute(fightStore::load);
 		fightMonitor.setRowSink(fightLog::row);
+		// A death without a killer goes out as one socket frame.
+		fightMonitor.setSocket(socketMgr::send);
 		// SYNC: grab.setName(this::getLocalName);
 
 		// Init menu handler with RankOverlay
@@ -411,16 +413,10 @@ public class PvPLeaderboardPlugin extends Plugin
 		// Init fight monitor with RankOverlay for MMR notifications
 		fightMonitor.init(rankOverlay);
 
-		// If player is already logged in (plugin was toggled off/on), resume heartbeats
+		// If player is already logged in (plugin was toggled off/on), resume the session's work
 		if (client.getGameState() == GameState.LOGGED_IN && client.getLocalPlayer() != null)
 		{
 			String self = client.getLocalPlayer().getName();
-			if (self != null && !self.trim().isEmpty()
-				&& config.showRankToOthers()
-				&& !whitelistService.isHeartbeatActive())
-			{
-				whitelistService.onLogin(self);
-			}
 			// Resume the rank-overlay membership feed (names-only snapshot +
 			// delta). Self-gates on enableWhitelistRanks(); independent of
 			// showRankToOthers (that only governs whether OTHERS see us).
@@ -442,6 +438,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		startCheck();
 		// SYNC: perfPanel = new FightsPanel(fightStore, grab, configManager);
 		perfPanel = new FightsPanel(fightStore, configManager);
+		FightsPanel.combat(fightMonitor::isInCombat);
 		dashPanel.setPerformanceView(perfPanel);
 	}
 
@@ -468,14 +465,14 @@ public class PvPLeaderboardPlugin extends Plugin
 		overlayManager.remove(rankOverlay);
 		eventBus.unregister(scenePlayers);
 		clientThread.invokeLater(scenePlayers::clear);
-		overlayManager.remove(matchPopup);
-		matchPopup.clear();
 		mouseManager.unregisterMouseListener(popupMouse);
 		overlayManager.remove(warnOverlay);
 		warnOverlay.clear();
 		overlayManager.remove(tourneyPopup);
 		if (tourneyPopup != null) tourneyPopup.clear();
 		tourneySvc.removeListener(alerts);
+		eventBus.unregister(tfsWatch);
+		overlayManager.remove(tfsGate);
 		// Drop the opponent outline, forget the tournament
 		// session (bucket pin + highlight) and stop the sub-tab's ticker.
 		overlayManager.remove(oppOverlay);
@@ -485,17 +482,10 @@ public class PvPLeaderboardPlugin extends Plugin
 		// then stops the plugin too).
 		if (dashPanel != null) dashPanel.shutdown();
 		clientToolbar.removeNavigation(navButton);
-		whitelistService.onLogout();
 		memberFeed.onLogout();
-		// Tear down the lobby service's periodic rank-retry task so it
-		// doesn't keep firing on RuneLite's shared scheduler after the
-		// plugin is gone. Best-effort: never let teardown abort the
-		// rest of the shutdown sequence.
-		try { lobbySvc.stop(); } catch (Exception ignored) { /* hard shutdown */ }
-		// The Matchmaking tab's recent-joins repeat.
-		queueSvc.watchRecent(false);
 		overlayManager.remove(winStreakOverlay);
 		overlayManager.remove(fightBoxOverlay);
+		overlayManager.remove(tfsBox);
 		winStreakOverlay.clear();
 		fightMonitor.setStreakSink(null);
 		fightMonitor.setProfileRefreshSink(null);
@@ -503,6 +493,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		perfTracker.setHold(null);
 		fightMonitor.setRankSink(null);
 		fightMonitor.setRowSink(null);
+		fightMonitor.setSocket(null);
 		// SYNC: grab.stop();
 		fightStore.setListener(null);
 		perfTracker.reset();
@@ -582,6 +573,20 @@ public class PvPLeaderboardPlugin extends Plugin
 		}
 	}
 
+	/** In a fight with a player, or the player's own hit in the last 10 seconds. */
+	private boolean busy()
+	{
+		return fightMonitor.isInCombat() || hits.recent();
+	}
+
+	/** RuneLite's world list has {@code w} as a PvP, high-risk, Deadman or seasonal world. */
+	private boolean odd(int w)
+	{
+		var list = worldService.getWorlds();
+		var x = list == null ? null : list.findWorld(w);
+		return x != null && !Collections.disjoint(x.getTypes(), EnumSet.of(WorldType.PVP, WorldType.HIGH_RISK, WorldType.DEADMAN, WorldType.SEASONAL));
+	}
+
 	private void onOwnHit(String playerName, int world)
 	{
 		if (!oppTracker.isAwaiting()) return;
@@ -594,6 +599,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		try
 		{
 			if (event == null || !"PvPLeaderboard".equals(event.getGroup()) || event.getKey() == null) return;
+			visualSwitch.changed(event.getKey());
 			switch (event.getKey())
 			{
 				case "enablePvpLookupMenu":
@@ -615,6 +621,17 @@ public class PvPLeaderboardPlugin extends Plugin
 				case "enableWhitelistRanks":
 					if (config.enableWhitelistRanks()) memberFeed.onLogin();
 					else memberFeed.onLogout();
+					break;
+				// The Performance tab draws with these: its cards and box again.
+				case "colorblindMode":
+				case "perfRowNames":
+					if (perfPanel != null) SwingUtilities.invokeLater(perfPanel::settingsChanged);
+					break;
+				default:
+					if (event.getKey().startsWith("perfCv") && perfPanel != null)
+					{
+						SwingUtilities.invokeLater(perfPanel::settingsChanged);
+					}
 			}
 		}
 		catch (Exception e)
@@ -628,6 +645,7 @@ public class PvPLeaderboardPlugin extends Plugin
 	public void onProfileChanged(ProfileChanged event)
 	{
 		fightStore.reload();
+		visualSwitch.settle();
 	}
 
 	@Subscribe
@@ -643,20 +661,16 @@ public class PvPLeaderboardPlugin extends Plugin
 		try
 		{
 			trackWorld(stateChange.getGameState());
+			if (!inGame(stateChange.getGameState())) fightMonitor.offGame();
 			switch (stateChange.getGameState())
 			{
 				case LOGGED_IN:
 					// Use tick-based scheduling: wait 10 ticks (approx 6.0s) for player to fully load
 					// This handles the delay between LOGGED_IN state and player actually being ready
 					selfRankWait = 10;
-					heartbeatDue = true;
-					// Eagerly refresh the lobby gate notice so the user
-					// sees "Loading…" immediately instead of the
-					// pre-login "Please log into the game" copy during
-					// the 10-tick name-resolve window. The gate listener
-					// itself only fires after profileGate.onLogin()
-					// (called once the name resolves), so without this
-					// poke the "Loading…" phase would be invisible.
+					// Refresh the Events tab's login notice at once; the gate
+					// listener itself only fires after profileGate.onLogin()
+					// (called once the name resolves).
 					dashPanel.syncLogins();
 					// Open the socket now if the local-player name is
 					// already resolved (the UUID is available from
@@ -694,16 +708,11 @@ public class PvPLeaderboardPlugin extends Plugin
 					// Fully clear fight state on logout
 					fightMonitor.resetFight();
 					kitStore.clearSession();
-					// Symmetric refresh: GameState dropped to LOGIN_SCREEN,
-					// flip the lobby gate notice back to the pre-login
-					// copy without waiting for profileGate.onLogout()
-					// to broadcast (it does fire, but this poke makes
-					// the transition feel snappy).
+					// GameState dropped to LOGIN_SCREEN: the Events tab's
+					// login notice flips back without waiting for
+					// profileGate.onLogout() to broadcast.
 					dashPanel.syncLogins();
-					// Stop heartbeats
-					whitelistService.onLogout();
 					memberFeed.onLogout();
-					heartbeatDue = false;
 					// Close the socket (CLOSE_GOING_AWAY: intentional
 					// logout, no reconnect).
 					socketMgr.disconnect();
@@ -791,13 +800,6 @@ public class PvPLeaderboardPlugin extends Plugin
 						// SYNC: grab.loggedIn();
 						// The open Events tab asks for its events at once.
 						dashPanel.loginReady();
-
-						// Start heartbeat (fires now, then every 5 mins)
-						if (heartbeatDue)
-						{
-							whitelistService.onLogin(self);
-							heartbeatDue = false;
-						}
 
 						// Start the rank-overlay membership feed (idempotent;
 						// self-gates on enableWhitelistRanks()).
@@ -956,7 +958,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		return v.event != null && !v.event.arena ? v.missingIds() : Collections.<Integer>emptyList();
 	}
 
-	private void applyIcon(JLabel label, int itemId, int qty, boolean stackable)
+	public void applyIcon(JLabel label, int itemId, int qty, boolean stackable)
 	{
 		try
 		{
@@ -968,9 +970,17 @@ public class PvPLeaderboardPlugin extends Plugin
 		}
 	}
 
+	/** The duel screen opening closes the round's pairing box. */
+	@Subscribe
+	public void onWidgetLoaded(WidgetLoaded e)
+	{
+		if (e.getGroupId() == ArenaWidgets.DUEL_GROUP) tourneyPopup.challenged();
+	}
+
 	/** {@code text} as a game message in the chatbox. */
 	private void chat(String text)
 	{
+		if (config.turnOffVisuals()) return;
 		chatMessageManager.queue(QueuedMessage.builder().type(ChatMessageType.GAMEMESSAGE).runeLiteFormattedMessage(text).build());
 	}
 

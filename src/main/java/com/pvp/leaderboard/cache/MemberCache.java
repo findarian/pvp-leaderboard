@@ -3,7 +3,6 @@ package com.pvp.leaderboard.cache;
 import lombok.*;
 import com.pvp.leaderboard.util.*;
 import java.util.*;
-import java.util.concurrent.*;
 import javax.inject.*;
 
 /**
@@ -30,9 +29,8 @@ import javax.inject.*;
  * epoch is <strong>ignored</strong> (it's stale across a daily rollover — the
  * fresh snapshot is the source of truth until the next delta catches up).
  *
- * <p>Thread-safe: a daily/10-min network callback writes while the ~60fps
- * overlay render reads. All mutation is synchronized on {@code this}; reads use
- * a concurrent view.</p>
+ * <p>Thread-safe: each update builds a new set and publishes it with one
+ * write; reads take no lock.</p>
  */
 @Singleton
 public class MemberCache
@@ -41,7 +39,7 @@ public class MemberCache
     private final Set<String> baseline = new HashSet<>();
 
     /** Effective set the overlay checks = (baseline ∪ added) \ removed. */
-    private final Set<String> members = ConcurrentHashMap.newKeySet();
+    private volatile Set<String> members = Collections.emptySet();
 
     @Getter private volatile long epoch = -1L;
     private volatile long refreshMs = 0L;
@@ -61,8 +59,7 @@ public class MemberCache
     {
         baseline.clear();
         baseline.addAll(canon(names));
-        members.clear();
-        members.addAll(baseline);
+        members = new HashSet<>(baseline);
         epoch = snapshotEpoch;
         refreshMs = System.currentTimeMillis();
     }
@@ -79,10 +76,10 @@ public class MemberCache
             return;
         }
 
-        members.clear();
-        members.addAll(baseline);
-        members.addAll(canon(added));
-        members.removeAll(canon(removed));
+        Set<String> next = new HashSet<>(baseline);
+        next.addAll(canon(added));
+        next.removeAll(canon(removed));
+        members = next;
         refreshMs = System.currentTimeMillis();
     }
 

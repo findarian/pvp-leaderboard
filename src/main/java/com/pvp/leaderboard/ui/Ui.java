@@ -55,14 +55,6 @@ public final class Ui
         return Box.createVerticalStrut(h);
     }
 
-    /** A vertical strut aligned left, for columns whose other children are. */
-    public static Component lgap(int h)
-    {
-        var s = (Box.Filler) Box.createVerticalStrut(h);
-        s.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return s;
-    }
-
     /** Runs {@code r} when {@code c} is clicked. */
     public static void onClick(Component c, Runnable r)
     {
@@ -78,6 +70,8 @@ public final class Ui
 
     /** The bucket buttons' labels in bar order; a label's key is its lower case. */
     public static final String[] BUCKETS = {"Overall", "NH", "Veng", "Multi", "DMM", "Tournament"};
+    /** {@link #BUCKETS}' keys, in the same order. */
+    private static final String[] BUCKET_KEYS = {"overall", "nh", "veng", "multi", "dmm", "tournament"};
 
     /** A selected bucket button's background. */
     static final Color SELECTED_BG = new Color(60, 60, 60);
@@ -89,8 +83,15 @@ public final class Ui
         return f.deriveFont(Font.PLAIN, Math.max(10f, f.getSize2D() - 1f));
     }
 
+    /** A bucket button's key: its bucket's for a {@link #BUCKETS} label, else the label in lower case. */
+    public static String bucketKey(String label)
+    {
+        int i = java.util.Arrays.asList(BUCKETS).indexOf(label);
+        return i >= 0 ? BUCKET_KEYS[i] : label.toLowerCase();
+    }
+
     /** A {@code rows} x {@code cols} grid of bucket buttons named {@code btn};
-     *  a click hands the button's key (its lower-case label) to {@code pick}. */
+     *  a click hands the button's key ({@link #bucketKey}) to {@code pick}. */
     public static JPanel bucketBar(String name, String btn, int rows, int cols, String[] labels, Consumer<String> pick)
     {
         var bar = new JPanel(new GridLayout(rows, cols, 2, 2));
@@ -103,7 +104,7 @@ public final class Ui
             b.setFont(small);
             b.setMargin(new Insets(2, 2, 2, 2));
             b.setFocusPainted(false);
-            String key = l.toLowerCase();
+            String key = bucketKey(l);
             b.addActionListener(e -> pick.accept(key));
             bar.add(b);
         }
@@ -115,7 +116,7 @@ public final class Ui
     {
         for (Component c : bar.getComponents())
         {
-            boolean on = ((JButton) c).getText().equalsIgnoreCase(active);
+            boolean on = bucketKey(((JButton) c).getText()).equalsIgnoreCase(active);
             c.setForeground(on ? Color.WHITE : Color.GRAY);
             c.setBackground(on ? SELECTED_BG : UIManager.getColor("Button.background"));
         }

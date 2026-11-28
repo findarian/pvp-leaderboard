@@ -1,5 +1,7 @@
 package com.pvp.leaderboard.tournament;
 
+import com.pvp.leaderboard.util.*;
+import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.*;
@@ -11,7 +13,10 @@ import lombok.*;
  * reminder's box reads its lines when it shows: the minutes left then, or none once that event's next reminder was
  * given, it started or left the list, or what the box says about the player no longer holds. While registration is open
  * the not-registered box offers Register; the server's answer to a press turns that box into the registered text, a
- * refusal closes it. The event list is asked once per login.
+ * refusal closes it. The event list is asked once per login. A world warning is an alert box titled with its round,
+ * with I'm here when the server offers it, and the same text as a chat line; the opponent's report that the player is
+ * absent is an alert box saying when it counts, with I'm here. I'm here tells the server, then shows the match's pairing
+ * again.
  */
 @RequiredArgsConstructor
 public final class TourneyAlerts implements TournamentEventListener
@@ -31,10 +36,16 @@ public final class TourneyAlerts implements TournamentEventListener
         default void answer(String tournamentId, Supplier<String[]> lines)
         {
         }
+
+        /** A box with no setting, offering I'm here when {@code here} is given, a press running it. */
+        default void alert(Runnable here, String... lines)
+        {
+        }
     }
 
     static final String JOIN = "Click the white skull on the right of RuneLite, then click Events and register if you wish to join";
     static final String JOIN_HERE = "Click Register to join.";
+    static final String ABSENT = "Your opponent reported you as absent.";
     private static final int[] MARKS = {15, 5};
 
     private final TourneySvc service;
@@ -48,6 +59,8 @@ public final class TourneyAlerts implements TournamentEventListener
     private volatile boolean listed;
     /** The series of the last pairing shown. */
     private String series;
+    /** The open match: the last pairing, or the status's after a login. */
+    private volatile MatchSeries match;
     /** The reminders given or never due, "id minutes". */
     private final Set<String> done = ConcurrentHashMap.newKeySet();
     /** The event a box's Register was pressed for and that box's mark, until the server answers. */
@@ -78,6 +91,7 @@ public final class TourneyAlerts implements TournamentEventListener
     public void onTournamentState(List<Tourney> registrations, LiveTourney state)
     {
         regs = registrations;
+        if (state != null && state.series != null) match = state.series;
     }
 
     @Override
@@ -92,12 +106,48 @@ public final class TourneyAlerts implements TournamentEventListener
     @Override
     public void onMatchAssigned(MatchSeries s)
     {
+        match = s;
         if (s.seriesId.equals(series)) return;
         series = s.seriesId;
-        String[] lines = {"Round " + s.round, "Opponent: " + s.opponentName, "World " + s.worldLabel().replace("W", "")};
+        String[] lines = pairing(s);
         String text = String.join(". ", lines);
         boxes.show(true, lines);
         chat.accept(text);
+    }
+
+    /** "Round N", "Opponent: name", "World N". */
+    private static String[] pairing(MatchSeries s)
+    {
+        return new String[]{"Round " + s.round, "Opponent: " + s.opponentName, "World " + s.worldLabel().replace("W", "")};
+    }
+
+    /** "Round N"; "Round ?" without a round. */
+    private static String title(int round)
+    {
+        return "Round " + (round > 0 ? String.valueOf(round) : "?");
+    }
+
+    @Override
+    public void onWorldWarning(String tournamentId, String seriesId, int round, String text, boolean here)
+    {
+        boxes.alert(here ? () -> here(tournamentId, seriesId) : null, title(round), text);
+        chat.accept(text);
+    }
+
+    @Override
+    public void onNoShowReported(String tournamentId, String seriesId, long effectiveAtS)
+    {
+        MatchSeries m = match;
+        String at = effectiveAtS > 0 ? " It counts at " + TimeText.hhmm(effectiveAtS, ZoneId.systemDefault()) + " unless you press I'm here." : "";
+        boxes.alert(() -> here(tournamentId, seriesId), title(m != null && m.seriesId.equals(seriesId) ? m.round : 0), ABSENT + at);
+    }
+
+    /** I'm here: sent, then the match's pairing box again. */
+    private void here(String tournamentId, String seriesId)
+    {
+        service.here(tournamentId, seriesId);
+        MatchSeries m = match;
+        if (m != null && m.seriesId.equals(seriesId)) boxes.show(true, pairing(m));
     }
 
     /** The server registered the player: the box pressed for that event says so. */
@@ -138,16 +188,16 @@ public final class TourneyAlerts implements TournamentEventListener
         }
     }
 
-    /** "Tournament starts in 15 minutes, you are ". */
+    /** "Event starts in 15 minutes, you are ". */
     private static String head(long m)
     {
-        return "Tournament starts in " + m + (m == 1 ? " minute" : " minutes") + ", you are ";
+        return "Event starts in " + m + (m == 1 ? " minute" : " minutes") + ", you are ";
     }
 
     /** The world everyone meets on before the start: 578, or 345 for a DMM event. */
     static String meet(Tourney t)
     {
-        return "Meet world " + ("dmm".equals(t.category) ? 345 : 578) + " for the tournament";
+        return "Meet world " + ("dmm".equals(t.category) ? 345 : 578) + " for the event";
     }
 
     /** The lines of event {@code id}'s box from mark {@code m} as they read now: the minutes left, rounded up; none once

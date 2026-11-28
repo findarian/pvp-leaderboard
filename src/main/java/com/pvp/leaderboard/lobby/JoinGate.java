@@ -3,10 +3,8 @@ package com.pvp.leaderboard.lobby;
 import java.util.*;
 
 /**
- * Pre-lobby gate that tracks the local user's per-style match count and
- * enforces the {@link #THRESHOLD}-match minimum for queueing. Drives the
- * "you need N more kills/deaths in &lt;Style&gt; to queue" UX in
- * {@code MatchmakingLobbyPanel}'s pre-lobby gate.
+ * Tracks the local user's per-style match count, which the Events tab
+ * shows against an event's minimum games.
  *
  * <p><b>"Match count" definition.</b> The count is
  * {@code wins + losses + ties} from the player's
@@ -22,20 +20,13 @@ import java.util.*;
  * (1 hour). Users can also force a manual refresh via {@link #refresh()};
  * a manual refresh resets the auto-refresh clock to avoid double-fires.
  *
- * <p>The gate is UX only: it gives the user immediate feedback before a
- * {@code lobby/join}.
- *
  * <p><b>Threading.</b> Listeners fire on the EDT; getters are safe to
  * call from any thread but their return values are point-in-time.
  *
  * @see com.pvp.leaderboard.lobby.ProfileGate production impl
- * @see com.pvp.leaderboard.lobby.NoOpGate test impl + pre-login placeholder
  */
 public interface JoinGate
 {
-    /** Per-style minimum {@code wins + losses + ties} needed to queue. */
-    int THRESHOLD = 20;
-
     /** Auto-refresh cadence — once per hour. Manual {@link #refresh()}
      *  resets this clock so a user who refreshes right before the hourly
      *  tick doesn't see a redundant fetch a moment later. */

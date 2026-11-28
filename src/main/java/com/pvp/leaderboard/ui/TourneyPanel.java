@@ -4,7 +4,7 @@ import lombok.*;
 import com.google.gson.*;
 import com.pvp.leaderboard.*;
 import com.pvp.leaderboard.lobby.*;
-import com.pvp.leaderboard.queue.*;
+import com.pvp.leaderboard.service.PvpApi;
 import com.pvp.leaderboard.tournament.*;
 import com.pvp.leaderboard.util.*;
 import java.awt.*;
@@ -36,12 +36,21 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     public static final String CARD_PAST = "tournaments-past";
     public static final String CARD_PAST_STANDINGS = "tournaments-past-standings";
     private static final String CARD_GO = "tournaments-go";
+    /** Shown in place of the list after an EVENT_BANNED refusal. */
+    private static final String CARD_BANNED = "tournaments-banned";
     static final String BOARD_FAILED = "Could not load the standings.";
     static final float HEADER_PT = 16f;
+    /** A total below 0. */
+    static final Color NEGATIVE = new Color(0xFF3B3B);
     static final float BODY_PT = 15f;
 
     final TourneySvc service;
     private final Supplier<String> regionSupplier;
+    private Consumer<String> regionSaver = r -> { };
+    /** The sign-up regions: the codes saved and sent, and their labels, in the dropdown's order. */
+    private static final String[] REGION_CODES = {"NA-E", "NA-W", "EU", "BR", "OCE", "Other"};
+    private static final String[] REGION_LABELS = {"NA East", "NA West", "EU", "Brazil", "OCE", "Other"};
+    private final JComboBox<String> regionBox = new JComboBox<>(REGION_LABELS);
     private volatile Supplier<String> selfNameSupplier = () -> null;
     private volatile BooleanSupplier inCombatProvider = () -> false;
     private volatile Consumer<String> linkOpener = TourneyPanel::browse;
@@ -55,10 +64,12 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     @Setter private volatile Consumer<String> onOpenProfile;
     /** The opponent card's rank by name; unwired = no rank. */
     @Setter private volatile Function<String, CompletableFuture<String>> rankLookup;
-    /** The finished events for Past tournaments; unwired = cannot load. */
+    /** The finished events for Past events; unwired = cannot load. */
     @Setter private volatile IntFunction<CompletableFuture<JsonObject>> historyLoader;
     /** One finished event's standings; unwired = cannot load. */
     @Setter private volatile Function<String, CompletableFuture<JsonObject>> standingsLoader;
+    /** Draws an item's image on a label; unwired = none. */
+    @Setter volatile GearCard.Icons icons = (l, id, qty, stackable) -> { };
     /** The event whose Register was pressed and not yet answered. */
     private String pendingReg;
     /** Events whose registration was refused for their minimum, until the next connect. */
@@ -151,11 +162,28 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     private final JLabel pastTitle = new JLabel(" ");
     private final JLabel pastBoardMsg = new JLabel(" ");
     private final BoardPanel pastBoard = new BoardPanel();
-    /** Counts the Past tournaments loads, so a late answer for an earlier visit is dropped. */
+    /** Counts the Past events loads, so a late answer for an earlier visit is dropped. */
     private int pastGen;
 
     private List<Tourney> events = Collections.emptyList();
     private List<Tourney> myRegs = Collections.emptyList();
+    private List<Tourney> tfsEvents = Collections.emptyList();
+    private final Runnable relist = this::changed;
+    private boolean stale;
+    /** When the next listed event leaves the list, in ms; 0 for none. */
+    private long dropAt;
+    /** The Team From Scratch event whose Standings open with the next list; {@code null} for none. */
+    private String pendingView;
+    /** The plugin opened a Team From Scratch event's Standings while the tab was hidden: the next sync asks for no
+     *  status or list. */
+    private boolean quiet;
+    /** The board file read: its event, its ETag, the gap between reads (ms), the last answer's time and a read out. */
+    private String polled, etag;
+    private long pollMs = 15_000L, fetchedAt;
+    private boolean fetching;
+    /** An EVENT_BANNED refusal came: its words stand in for the list for the rest of the session. */
+    private boolean banned;
+    private final JLabel bannedText = label("tournaments-banned-text", "", BOLD, BODY_PT, MUTED);
     /** The event whose live standings a card's Standings opened; {@code null} otherwise. */
     private Tourney view;
     private String activeId, activeName;
@@ -203,16 +231,27 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         cardHost.add(buildPast(), CARD_PAST);
         cardHost.add(buildPastStandingsCard(), CARD_PAST_STANDINGS);
         cardHost.add(new JPanel(), CARD_GO);
+        JPanel off = column();
+        off.setName(CARD_BANNED);
+        off.add(bannedText);
+        cardHost.add(off, CARD_BANNED);
         add(cardHost, CENTER);
         boardPanel.onRefit = () -> refit(boardPanel);
         pastBoard.onRefit = () -> refit(pastBoard);
         showCard(CARD_LIST);
         this.service.addListener(this);
+        service.tfs.changed.add(relist);
         ticker = new Timer(1000, e -> onTick());
         ticker.start();
     }
 
     // ---------------------------------------------------------------- wiring
+    /** Where a region picked in the dropdown is saved. */
+    public void setRegionSaver(Consumer<String> saver)
+    {
+        regionSaver = saver;
+    }
+
     public void setSelf(Supplier<String> selfName)
     {
         selfNameSupplier = selfName;
@@ -285,6 +324,11 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         if (visible)
         {
             drawnFor = null;
+            if (stale)
+            {
+                stale = false;
+                renderList();
+            }
             sync();
         }
         else
@@ -294,7 +338,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         }
     }
 
-    /** status + list + the standings subscription — or, while the socket is
+    /** status + list (neither after a quiet opening) + the standings subscription — or, while the socket is
      *  down (plugin start, the login window), "Connecting…" and nothing
      *  sent: {@code SocketMgr.send} drops frames without a socket,
      *  and {@link #onConnected()} runs this again once it is up. */
@@ -305,8 +349,12 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
             setWrapped(listStatus, "Connecting…");
             return;
         }
-        service.status();
-        service.list();
+        if (!quiet)
+        {
+            service.status();
+            service.list();
+        }
+        quiet = false;
         resubscribe();
     }
 
@@ -326,6 +374,45 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         if (showing) sync();
     }
 
+    /** Team From Scratch event {@code id}'s Standings: now when the list has it, else with the next list, asked for
+     *  while the tab shows; with its team frame held, from its board file instead, and opened while hidden, quietly. */
+    public void openStandings(String id)
+    {
+        pendingView = id;
+        boolean held = service.tfs.team(id) != null;
+        quiet = held && !showing;
+        openPending();
+        if (pendingView != null && showing && !held) service.list();
+        poll();
+    }
+
+    private void openPending()
+    {
+        for (Tourney t : tfsEvents)
+        {
+            if (t.tournamentId.equals(pendingView))
+            {
+                pendingView = null;
+                openView(t);
+            }
+        }
+    }
+
+    /** The list of events, asked for again while the tab is on show; a running event's own view stays. */
+    public void showList()
+    {
+        if (activeId == null) clearActive();
+        if (showing) service.list();
+    }
+
+    /** A Team From Scratch event's "Starts in m:ss" until its play time; after it, and for any other event,
+     *  {@link #when}. */
+    String whenText(Tourney t)
+    {
+        String s = TfsSvc.startsIn(service.tfs.team(t.tournamentId), nowMs.getAsLong());
+        return s != null ? s : when(t, zone, nowMs.getAsLong());
+    }
+
     public String currentCard()
     {
         return currentCard;
@@ -336,6 +423,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         ticker.stop();
         unsubscribe();
         service.removeListener(this);
+        service.tfs.changed.remove(relist);
     }
 
     // ---------------------------------------------------------------- cards
@@ -344,6 +432,13 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         var card = new JPanel(new BorderLayout());
         card.setName(CARD_LIST);
         JPanel top = column();
+        top.add(label("tournaments-region-title", "Your region", BOLD, HEADER_PT, null));
+        top.add(vgap(4));
+        regionBox.setName("tournaments-region");
+        regionBox.setSelectedIndex(Math.max(0, regionAt(regionSupplier.get())));
+        regionBox.addActionListener(e -> pickRegion());
+        top.add(left(maxH(plain(regionBox, BODY_PT), 40)));
+        top.add(vgap(10));
         top.add(label(null, "Events", BOLD, HEADER_PT, null));
         listStatus.setName("tournaments-list-status");
         plain(listStatus, BODY_PT).setForeground(MUTED);
@@ -351,7 +446,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         top.add(vgap(6));
         top.add(tabButton("Refresh", "tournaments-refresh", this::sync));
         top.add(vgap(4));
-        top.add(tabButton("Past tournaments", "tournaments-past", this::openPast));
+        top.add(tabButton("Past events", "tournaments-past", this::openPast));
         top.add(vgap(6));
         listGearSlot.setName("tournaments-list-gear-slot");
         listGearSlot.setOpaque(false);
@@ -362,15 +457,15 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         return card;
     }
 
-    /** "Set up tournaments" and "Please log into the game to set up tournaments.", as the Matchmaking tab words it. */
+    /** "Set up events" and "Please log into the game to set up events." */
     private JPanel buildLogin()
     {
         JPanel card = column();
         card.setName(CARD_LOGIN);
-        card.add(label("tournaments-logged-out-title", "Set up tournaments", BOLD, HEADER_PT, null));
+        card.add(label("tournaments-logged-out-title", "Set up events", BOLD, HEADER_PT, null));
         card.add(vgap(8));
         JLabel notice = label("tournaments-logged-out-notice", "", BOLD, BODY_PT, new Color(0xcccccc));
-        wrap(notice, "Please log into the game to set up tournaments.");
+        wrap(notice, "Please log into the game to set up events.");
         card.add(notice);
         return card;
     }
@@ -448,7 +543,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         var card = new JPanel(new BorderLayout());
         card.setName(CARD_PAST);
         JPanel top = column();
-        top.add(label(null, "Past tournaments", BOLD, HEADER_PT, null));
+        top.add(label(null, "Past events", BOLD, HEADER_PT, null));
         pastStatus.setName("tournaments-past-status");
         plain(pastStatus, BODY_PT).setForeground(MUTED);
         top.add(pastStatus);
@@ -573,7 +668,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         currentCard = name;
         if (!CARD_RULES.equals(name)) dropRules();
         away = CARD_ACTIVE.equals(name) && offMatchWorld();
-        cards.show(cardHost, !gameLoggedIn.getAsBoolean() ? CARD_LOGIN : away ? CARD_GO : name);
+        cards.show(cardHost, !gameLoggedIn.getAsBoolean() ? CARD_LOGIN : away ? CARD_GO : banned && CARD_LIST.equals(name) ? CARD_BANNED : name);
         syncBanner();
         placeCard();
     }
@@ -623,10 +718,40 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         banner.setVisible((go != null || bannerShown) && !CARD_RULES.equals(currentCard));
     }
 
+    /** A Team From Scratch change: the list drawn again while the tab shows, else at its next show. */
+    private void changed()
+    {
+        if (showing) renderList();
+        else stale = true;
+    }
+
     // ---------------------------------------------------------------- list rendering
+    /** Every event not gone, the soonest start first; while the player is in a running event, that one only. */
     private void renderList()
     {
-        fill(listBody, listStatus, "No open tournaments right now.", events, this::eventCard);
+        List<Tourney> all = new ArrayList<>(events);
+        all.addAll(tfsEvents);
+        all.sort(Comparator.comparingLong(t -> t.startsAt > 0 ? t.startsAt : Long.MAX_VALUE));
+        String in = activeId != null ? activeId : service.tfs.active();
+        if (in != null) all.removeIf(t -> !in.equals(t.tournamentId));
+        long now = nowMs.getAsLong() / 1000L;
+        all.removeIf(t -> gone(t, now));
+        dropAt = all.stream().mapToLong(this::endOf).filter(e -> e > 0).map(e -> (e + 300L) * 1000L).min().orElse(0L);
+        fill(listBody, listStatus, "No open events right now.", all, this::eventCard);
+    }
+
+    /** {@code t}'s end in seconds: the list's, else its held Team From Scratch frame's; 0 without one. */
+    private long endOf(Tourney t)
+    {
+        return t.endsAt > 0 ? t.endsAt : optLong(service.tfs.team(t.tournamentId), "ends_at", 0L);
+    }
+
+    /** {@code t}'s held Team From Scratch frame says finished or cancelled, or its end and 5 minutes have passed by
+     *  {@code now} (s). */
+    private boolean gone(Tourney t, long now)
+    {
+        String s = optString(service.tfs.team(t.tournamentId), "status");
+        return "finished".equals(s) || "cancelled".equals(s) || endOf(t) > 0 && now >= endOf(t) + 300L;
     }
 
     /** A list card's rows, each followed by a gap, and its count line ({@code empty} without rows). */
@@ -648,16 +773,20 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
      *  lines join the existing 1 Hz refresh. */
     private TournamentInfoCard eventCard(Tourney t)
     {
-        return new TournamentInfoCard(t, Tourney.statusIn(t, myRegs), zone, nowMs, this,
+        String my = !t.isTfs() ? Tourney.statusIn(t, myRegs) : service.tfs.team(t.tournamentId) == null ? null : "registered";
+        return new TournamentInfoCard(t, my, zone, nowMs, this,
             countFor(t), gamesRefused.contains(t.tournamentId));
     }
 
-    /** "Running · round 2 of 5", or "Starts Thu 24 Sep 19:00 · in 3 days"
-     *  from {@code starts_at} in the viewer's zone, or the raw status when
-     *  the event carries no start epoch. */
+    /** "Running · round 2 of 5", "Starting" for an event still in
+     *  registration once its {@code starts_at} has come, or "Starts Thu 24
+     *  Sep 19:00 · in 3 days" from {@code starts_at} in the viewer's zone, or
+     *  the raw status when the event carries no start epoch. */
     static String when(Tourney t, ZoneId zone, long nowMs)
     {
+        if (t.isTfs() && t.isRunning()) return "Running · ends " + TimeText.describe(t.endsAt, zone, nowMs);
         if (t.isRunning()) return "Running · round " + t.currentRound + " of " + t.rounds;
+        if (t.isRegOpen() && t.startsAt > 0 && Math.floorDiv(nowMs, 1000L) >= t.startsAt) return "Starting";
         if (t.startsAt > 0) return "Starts " + TimeText.describe(t.startsAt, zone, nowMs);
         return t.status;
     }
@@ -671,10 +800,13 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         return "Registration closes " + TimeText.describe(t.regClosesAt, zone, nowMs);
     }
 
+    /** {@code amount} as "1.5M", "250K" or "999", with its minus sign below 0. */
     static String gp(long amount)
     {
-        if (amount >= 1_000_000) return trim(amount / 1_000_000.0) + "M";
-        if (amount >= 1_000) return trim(amount / 1_000.0) + "K";
+        double a = Math.abs((double) amount);
+        String s = amount < 0 ? "-" : "";
+        if (a >= 1_000_000) return s + trim(a / 1_000_000.0) + "M";
+        if (a >= 1_000) return s + trim(a / 1_000.0) + "K";
         return Long.toString(amount);
     }
 
@@ -690,11 +822,11 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         pastBody.removeAll();
         showCard(CARD_PAST);
         IntFunction<CompletableFuture<JsonObject>> loader = historyLoader;
-        load(pastStatus, "Could not load past tournaments.", () -> loader == null ? null : loader.apply(10),
-            json -> fill(pastBody, pastStatus, "No finished tournaments yet.", Tourney.listOf(optArray(json, "tournaments")), this::pastRow));
+        load(pastStatus, "Could not load past events.", () -> loader == null ? null : loader.apply(10),
+            json -> fill(pastBody, pastStatus, "No finished events yet.", Tourney.listOf(optArray(json, "tournaments")), this::pastRow));
     }
 
-    /** One Past tournaments load: Loading…, then {@code done} with the answer or {@code failed}; a late answer for an
+    /** One Past events load: Loading…, then {@code done} with the answer or {@code failed}; a late answer for an
      *  earlier visit is dropped. */
     private void load(JLabel status, String failed, Supplier<CompletableFuture<JsonObject>> request, Consumer<JsonObject> done)
     {
@@ -790,6 +922,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     {
         boardView(Collections.emptyList(), true);
         view = t;
+        polled = null;
         fullId = t.tournamentId;
         activeName = t.name;
         round = t.currentRound;
@@ -810,7 +943,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     /** A watched event before round 1. */
     private boolean beforeStart()
     {
-        return view != null && round < 1;
+        return view != null && round < 1 && !view.isTfs();
     }
 
     private void renderBoardTitle()
@@ -900,7 +1033,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
             setWrapped(activeEta, mmss(left) + " est. remaining in round" + extendedText(extendCount));
             return;
         }
-        setWrapped(activeEta, beforeStart() ? when(view, zone, now) : "Between rounds");
+        setWrapped(activeEta, view != null && round < 1 ? whenText(view) : "Between rounds");
     }
 
     static String extendedText(int extensions)
@@ -917,7 +1050,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
 
     static String boardScore(StandingsRow r)
     {
-        return pointsText(r.points);
+        return r.team ? gp(r.gp) + " gp" : pointsText(r.points);
     }
 
     /** A row's right-hand cell: its score, or DNF for a removed player. */
@@ -961,7 +1094,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     private void placeOpponentCard(MatchSeries s, String name)
     {
         var opponent = new LobbyMember(cardKey, name, stylesOf(s.category), buildsOf(s.style),
-            opponentRankIdx, MatchmakingLobbyPanel.regionCode(s.opponentRegion));
+            opponentRankIdx, regionCode(s.opponentRegion));
         var card = new PlayerCard(opponent, (int) HEADER_PT, 14, this::openProfile);
         card.setName("tournament-opponent-card");
         opponentSlot.removeAll();
@@ -1004,18 +1137,48 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         }));
     }
 
-    /** The event's style as the card's lit chip; none when the event names no bucket the lobby knows. */
+    /** The event's style as the card's lit chip; none when the event names no bucket the card knows. */
     static Set<Style> stylesOf(String category)
     {
         Style style = Dashboard.bucketStyle(category);
         return style == null ? EnumSet.noneOf(Style.class) : EnumSet.of(style);
     }
 
-    /** The event's build as the card's lit chip; Main when unset or unknown. */
+    /** The event's build as the card's lit chip ({@code main} / {@code zerker} / {@code pure}, any case); Main when
+     *  unset or unknown. */
     static Set<BuildType> buildsOf(String build)
     {
-        BuildType b = QueueText.parseBuild(build);
-        return EnumSet.of(b == null ? BuildType.MAIN : b);
+        for (BuildType b : BuildType.values())
+        {
+            if (build != null && b.name().equalsIgnoreCase(build.trim())) return EnumSet.of(b);
+        }
+        return EnumSet.of(BuildType.MAIN);
+    }
+
+    /** The card's form of a region code ({@code "na-w"} to {@code "NA-W"}); an unknown one upper-cased as sent, a
+     *  blank one {@code null}. */
+    static String regionCode(String code)
+    {
+        if (code == null || code.trim().isEmpty()) return null;
+        int i = regionAt(code);
+        return i < 0 ? code.trim().toUpperCase(Locale.ROOT) : REGION_CODES[i];
+    }
+
+    /** The index of a region code (any case) in {@link #REGION_CODES}; -1 for none or an unknown one. */
+    private static int regionAt(String code)
+    {
+        for (int i = 0; code != null && i < REGION_CODES.length; i++)
+        {
+            if (REGION_CODES[i].equalsIgnoreCase(code.trim())) return i;
+        }
+        return -1;
+    }
+
+    /** Saves the region picked in the dropdown, unless it is the one saved. */
+    private void pickRegion()
+    {
+        String code = REGION_CODES[Math.max(0, regionBox.getSelectedIndex())];
+        if (!code.equalsIgnoreCase(regionSupplier.get())) regionSaver.accept(code);
     }
 
     /** The live leaderboard, every row. In the stage on show a running event's standings {@code push} is drawn at once
@@ -1034,7 +1197,8 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
 
     /** Every row of {@code rows}: the name white, green once the player's round is done, red and struck through with
      *  DNF for a removed player; under it a prize winner's prize and, outside the live leaderboard, the row's record;
-     *  the rows at {@code maxPt} or under. */
+     *  under a team its banked gp, what is on people (its gp less the banked) and its members; the rows at
+     *  {@code maxPt} or under. */
     private void renderBoard(BoardPanel body, String prefix, List<StandingsRow> rows, boolean live, float maxPt)
     {
         body.removeAll();
@@ -1050,7 +1214,8 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         }
         for (StandingsRow r : rows)
         {
-            boolean me = (selfKey != null && selfKey.equals(NameUtils.canonicalKey(r.displayName)))
+            boolean me = (selfKey != null && (selfKey.equals(NameUtils.canonicalKey(r.displayName))
+                || r.members.stream().anyMatch(m -> selfKey.equals(NameUtils.canonicalKey(m)))))
                 || (live && myRank > 0 && r.rank == myRank && selfKey == null);
             var line = new JPanel(new BorderLayout(BoardPanel.GAP, 0));
             line.setName(prefix + "row-" + r.rank);
@@ -1071,7 +1236,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
                 onClick(left, () -> linkOpener.accept(r.streamUrl));
             }
             var pts = new JLabel(rightText(r));
-            pts.setForeground(fg);
+            pts.setForeground(r.team && r.gp < 0 ? NEGATIVE : fg);
             JLabel rank = null;
             if (r.rankLabel != null)
             {
@@ -1090,7 +1255,8 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
             }
             line.add(left, CENTER);
             JLabel prize = r.prizeGp < 0 ? null : label(prefix + "prize-" + r.rank, gp(r.prizeGp) + " gp" + (r.prizeRandom ? " random draw" : ""), PLAIN, BODY_PT, AMBER);
-            String rec = live ? null : record(r);
+            String rec = !r.members.isEmpty() ? (r.banked < 0 ? "" : "Banked " + gp(r.banked) + " gp<br>On people " + gp(Math.max(0, r.gp - r.banked)) + " gp<br>") + r.roster
+                : live ? null : record(r);
             JLabel recLine = rec == null ? null : label(prefix + "record-" + r.rank, rec, PLAIN, BODY_PT, MUTED);
             JPanel foot = column();
             foot.setOpaque(false);
@@ -1330,10 +1496,12 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         return null;
     }
 
-    /** Watches the running event, or the event a card's Standings opened. */
+    /** Watches the running event, or the Swiss event a card's Standings opened; a Team From Scratch view reads its
+     *  board file. */
     private void resubscribe()
     {
-        String id = activeId != null ? activeId : view == null ? null : view.tournamentId;
+        poll();
+        String id = activeId != null ? activeId : view == null || view.isTfs() ? null : view.tournamentId;
         if (!showing || id == null || id.equals(subscribedId)) return;
         unsubscribe();
         subscribedId = id;
@@ -1350,6 +1518,8 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
 
     private void onTick()
     {
+        poll();
+        if (dropAt > 0 && nowMs.getAsLong() >= dropAt) changed();
         if (CARD_LIST.equals(currentCard))
         {
             for (Component c : listBody.getComponents()) if (c instanceof TournamentInfoCard) ((TournamentInfoCard) c).tick();
@@ -1383,9 +1553,54 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     private void dropped()
     {
         bannerShown = false;
-        events = myRegs = Collections.emptyList();
+        events = myRegs = tfsEvents = Collections.emptyList();
         clearActive();
         sync();
+    }
+
+    /** The Team From Scratch event whose board file is read: one waiting to open with its team frame held, else the
+     *  open view's; {@code null} for none. */
+    private String boardId()
+    {
+        if (pendingView != null && service.tfs.team(pendingView) != null) return pendingView;
+        return view != null && view.isTfs() ? view.tournamentId : null;
+    }
+
+    /** While the tab shows, {@link #boardId()}'s board file: one read at a time, at once for a newly opened view, else
+     *  a poll gap after the last answer (at once on a clock gone back). */
+    private void poll()
+    {
+        String id = boardId();
+        if (!showing || id == null || fetching) return;
+        long t = nowMs.getAsLong();
+        if (!id.equals(polled))
+        {
+            polled = id;
+            etag = null;
+        }
+        else if (t >= fetchedAt && t - fetchedAt < pollMs) return;
+        fetching = true;
+        service.board(id, etag).whenComplete((f, e) -> SwingUtilities.invokeLater(() -> fetched(id, f)));
+    }
+
+    /** A read's answer: a file of the event read opens its view when it waits to open, sets the ETag and the poll gap
+     *  ({@code poll_s}, 5 to 120 s, 15 without a number) and is drawn; no file keeps the board. */
+    private void fetched(String id, PvpApi.Feed f)
+    {
+        if (f != null && id.equals(optString(f.json, "tournament_id")))
+        {
+            if (id.equals(pendingView))
+            {
+                pendingView = null;
+                openView(Tourney.fromJson(f.json));
+            }
+            polled = id;
+            etag = f.etag;
+            pollMs = 1000L * Math.max(5, Math.min(120, optLong(f.json, "poll_s", 15)));
+            onStandings(TourneyBoard.fromJson(f.json));
+        }
+        fetchedAt = nowMs.getAsLong();
+        fetching = false;
     }
 
     /** Test hook: one ticker beat without waiting for the Swing timer. */
@@ -1404,6 +1619,15 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     }
 
     @Override
+    public void onTfsList(List<Tourney> tfs)
+    {
+        tfsEvents = tfs;
+        renderList();
+        openPending();
+        pendingView = null;
+    }
+
+    @Override
     public void onRegistered(Tourney tournament, String regStatus)
     {
         pendingReg = null;
@@ -1413,10 +1637,16 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
         service.status();
     }
 
-    /** "Registered for X. Meet on W578 at PvP Arena entrance when round 1 opens." — the meeting line
-     *  when the push carries one, else the sentence about the round's own message. */
+    /** The late-join banner: %2$d the round (%1$s, the event, is not in the words). */
+    static final String LATE_BANNER = "You joined late. You play from round %2$d on 0 points and cannot win a prize.";
+
+    /** A late join's or a re-entry's words with its round; else "Registered for X. Meet on W578 at PvP Arena entrance
+     *  when round 1 opens." — the meeting line when the push carries one, else the sentence about the round's own
+     *  message. */
     static String regBanner(Tourney t)
     {
+        if (t.joinRound > 0 && "late".equals(t.myJoin)) return String.format(Locale.ROOT, LATE_BANNER, escape(t.name), t.joinRound);
+        if (t.joinRound > 0 && "reenter".equals(t.myJoin)) return "You re-enter in round " + t.joinRound + " with your points. You cannot win a prize.";
         String head = "Registered for " + escape(t.name) + ". ";
         if (t.meetingWorld != null) return head + "Meet on " + escape(t.meetingWorld) + (t.meetingPlace == null ? "" : " at " + escape(t.meetingPlace)) + " when round 1 opens.";
         return head + "Your opponent, world and meeting place arrive here when each round opens.";
@@ -1425,7 +1655,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     @Override
     public void onWithdrawn(String tournamentId)
     {
-        showBanner("You withdrew from the tournament.");
+        showBanner("You withdrew from the event.");
         if (tournamentId.equals(activeId)) clearActive();
         service.list();
         service.status();
@@ -1583,7 +1813,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     public void onReentered(String tournamentId, int round)
     {
         Tourney t = summaryFor(tournamentId);
-        showBanner("You are back in " + (t == null ? "the tournament" : escape(t.name)) + (round > 0 ? " from round " + round : "") + ".");
+        showBanner("You are back in " + (t == null ? "the event" : escape(t.name)) + (round > 0 ? " from round " + round : "") + ".");
         service.list();
         service.status();
     }
@@ -1635,7 +1865,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
             case "kicked": what = "You were removed by the organizer"; break;
             case "dnf": what = "You were marked DNF"; break;
             case "withdrawn": what = "You withdrew"; break;
-            case "dropped_unpaid": what = "You were dropped from the tournament (buy-in not paid)"; break;
+            case "dropped_unpaid": what = "You were dropped from the event (buy-in not paid)"; break;
             case "dropped_gear": what = null; break;
             default: what = "You were removed";
         }
@@ -1654,7 +1884,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     @Override
     public void onCancelled(String tournamentId, String reason)
     {
-        showBanner("Tournament cancelled" + (reason.isEmpty() ? "." : ": " + escape(reason)));
+        showBanner("Event cancelled" + (reason.isEmpty() ? "." : ": " + escape(reason)));
         if (mine(tournamentId)) clearActive();
         service.list();
     }
@@ -1663,7 +1893,7 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     @Override
     public void onFinished(String tournamentId, JsonObject winners, List<StandingsRow> standings)
     {
-        showBanner("Tournament finished" + winnersText(winners) + placeText(standings, selfNameSupplier.get()));
+        showBanner("Event finished" + winnersText(winners) + placeText(standings, selfNameSupplier.get()));
         if (mine(tournamentId))
         {
             fullId = tournamentId.isEmpty() ? activeId : tournamentId;
@@ -1759,6 +1989,13 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
             }
             return;
         }
+        if ("EVENT_BANNED".equals(code))
+        {
+            banned = true;
+            wrap(bannedText, message);
+            showCard(currentCard);
+            return;
+        }
         showBanner(friendlyError(code, message));
     }
 
@@ -1768,15 +2005,15 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
     {
         switch (code)
         {
-            case "TOURNAMENT_FULL": return "Tournament full.";
+            case "TOURNAMENT_FULL": return "Event full.";
             case "TOURNAMENT_REGISTRATION_CLOSED": return "Registration closed.";
-            case "TOURNAMENT_PEAK_OUT_OF_RANGE": return "Your rank is outside this tournament's range.";
+            case "TOURNAMENT_PEAK_OUT_OF_RANGE": return "Your rank is outside this event's range.";
             case "TOURNAMENT_ALREADY_REGISTERED": return "You are already registered.";
             case "TOURNAMENT_NOT_REGISTERED": return "You are not registered.";
-            case "TOURNAMENT_NOT_FOUND": return "Tournament not found.";
+            case "TOURNAMENT_NOT_FOUND": return "Event not found.";
             case "TOURNAMENT_STATE":
             case "TOURNAMENT_PLUGIN_UPDATE_REQUIRED": return escape(message);
-            default: return "Tournaments: " + (message.isEmpty() ? code : escape(message));
+            default: return "Events: " + (message.isEmpty() ? code : escape(message));
         }
     }
 

@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.ui;
 
+import com.google.gson.*;
 import com.pvp.leaderboard.tournament.*;
 import com.pvp.leaderboard.util.*;
 import java.awt.*;
@@ -10,6 +11,7 @@ import javax.swing.*;
 import java.util.List;
 import static com.pvp.leaderboard.ui.TourneyPanel.*;
 import static com.pvp.leaderboard.ui.Ui.*;
+import static com.pvp.leaderboard.util.JsonLenient.*;
 import static java.awt.Font.*;
 
 final class TournamentInfoCard extends CapPanel
@@ -26,11 +28,14 @@ final class TournamentInfoCard extends CapPanel
     static final int TEXT_WIDTH = 170;
 
     private final Tourney t;
+    private final TourneyPanel p;
     private final ZoneId zone;
     private final LongSupplier nowMs;
     private final JLabel when;
     /** {@code null} when the event has no registration window to show. */
     private final JLabel closes;
+    /** A Team From Scratch event's Leave; {@code null} without one. */
+    private JButton leave;
 
     /** {@code myCount} is the player's own match count in the event's bucket
      *  ({@code null} when unknown); {@code refused} marks an event whose
@@ -39,6 +44,7 @@ final class TournamentInfoCard extends CapPanel
                        Integer myCount, boolean refused)
     {
         this.t = t;
+        this.p = p;
         this.zone = zone;
         this.nowMs = nowMs;
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
@@ -50,7 +56,7 @@ final class TournamentInfoCard extends CapPanel
         add(chips());
         add(vgap(3));
         addLine("tournament-players-", playersLine(t), INFO);
-        String prize = prizeLine(t);
+        String prize = t.isTfs() ? "" : prizeLine(t);
         if (!prize.isEmpty()) addLine("tournament-prize-", prize, INFO);
         String ranks = limitsLine(t);
         if (!ranks.isEmpty()) addLine("tournament-ranks-", ranks, MUTED);
@@ -71,7 +77,7 @@ final class TournamentInfoCard extends CapPanel
         }
         tick();
         add(vgap(6));
-        add(pairRow(tabButton(t.isRunning() ? "Standings" : "Players", "tournament-standings-" + t.tournamentId, () -> p.openView(t)),
+        add(pairRow(tabButton(t.isRunning() || t.isTfs() ? "Standings" : "Players", "tournament-standings-" + t.tournamentId, () -> p.openView(t)),
             tabButton("Rules", "tournament-rules-" + t.tournamentId, () -> p.openRules(t))));
         JComponent signUp = signUp(myStatus, p, myCount, refused);
         if (signUp != null)
@@ -79,14 +85,24 @@ final class TournamentInfoCard extends CapPanel
             add(vgap(4));
             add(signUp);
         }
+        if (t.isTfs()) team(p);
     }
 
-    /** Re-renders the two time lines (the panel's 1 Hz beat); a label is set only when its text moved. */
+    /** Re-renders the two time lines (the panel's 1 Hz beat), a label set only when its text moved; Leave goes from the
+     *  event's end. */
     void tick()
     {
         long now = nowMs.getAsLong();
-        setWrapped(when, when(t, zone, now));
+        setWrapped(when, p.whenText(t));
         if (closes != null) setWrapped(closes, closes(t, zone, now));
+        if (leave != null) leave.setVisible(!ended());
+    }
+
+    /** The event's held Team From Scratch frame says its end has come. */
+    private boolean ended()
+    {
+        long e = optLong(p.service.tfs.team(t.tournamentId), "ends_at", 0L);
+        return e > 0 && nowMs.getAsLong() >= e * 1000L;
     }
 
     // ---------------------------------------------------------------- rows
@@ -118,8 +134,11 @@ final class TournamentInfoCard extends CapPanel
         chips.setOpaque(false);
         chips.setName("tournament-chips-" + t.tournamentId);
         chips.add(chip(formatLabel(t), CHIP_FORMAT));
-        chips.add(chip(t.categoryLabel(), CHIP_CATEGORY));
-        chips.add(chip(t.buildLabel(), CHIP_BUILD));
+        if (!t.isTfs())
+        {
+            chips.add(chip(t.categoryLabel(), CHIP_CATEGORY));
+            chips.add(chip(t.buildLabel(), CHIP_BUILD));
+        }
         return pin(left(chips));
     }
 
@@ -131,12 +150,29 @@ final class TournamentInfoCard extends CapPanel
     }
 
     /** Register or Withdraw, whichever the event and the player's status
-     *  allow, as the card's full-width button; in Register's place the
-     *  minimum's sentence when the player is below it; {@code null} for
-     *  neither. */
+     *  allow, as the card's full-width button (while the event runs Register
+     *  reads "Join late", or "Re-enter next round" for {@code my_join}
+     *  "reenter"); in Register's place the minimum's sentence when the player
+     *  is below it; {@code null} for neither. */
     private JComponent signUp(String myStatus, TourneyPanel p, Integer myCount, boolean refused)
     {
         boolean registered = "registered".equals(myStatus);
+        if (t.isTfs())
+        {
+            JButton b = tabButton(registered ? "Leave" : "Register", "tournament-" + (registered ? "leave-" : "register-") + t.tournamentId, () ->
+            {
+                if (!registered) p.service.tfs.register(t.tournamentId);
+                else p.service.tfs.leave(t.tournamentId);
+            });
+            b.setBackground(registered ? RED : GREEN);
+            b.setForeground(registered ? RED_FG : Color.BLACK);
+            if (registered)
+            {
+                leave = b;
+                b.setVisible(!ended());
+            }
+            return b;
+        }
         if (registered && (t.isRegOpen() || t.isRunning()))
         {
             JButton withdraw = tabButton("Withdraw", "tournament-withdraw-" + t.tournamentId, () -> p.service.withdraw(t.tournamentId));
@@ -152,12 +188,62 @@ final class TournamentInfoCard extends CapPanel
                 wrap(blocked, gamesRefusal(t));
                 return blocked;
             }
-            JButton register = tabButton("Register", "tournament-register-" + t.tournamentId, () -> p.register(t));
+            String label = !t.isRunning() ? "Register" : "reenter".equals(t.myJoin) ? "Re-enter next round" : "Join late";
+            JButton register = tabButton(label, "tournament-register-" + t.tournamentId, () -> p.register(t));
             register.setBackground(GREEN);
             register.setForeground(Color.BLACK);
             return register;
         }
         return null;
+    }
+
+    /** The player's Team From Scratch team, when they have one: its name and total, each member with their rank, Vote
+     *  to kick or Kick (votes/needed) (none on the player) and under them the items they carry, each with its count on
+     *  its image and its value at the event's prices; then the player's gains and withdrawals. */
+    private void team(TourneyPanel p)
+    {
+        TfsSvc s = p.service.tfs;
+        String tid = t.tournamentId;
+        JsonObject f = s.team(tid), team = TfsSvc.teamOf(f);
+        if (team == null || s.other(tid)) return;
+        add(vgap(6));
+        long total = optLong(team, "total", 0L);
+        addLine("tfs-team-", optString(team, "name") + " - " + gp(total) + " gp", total < 0 ? NEGATIVE : Color.WHITE);
+        JsonObject votes = optObject(team, "votes");
+        JsonArray mine = optArray(team, "mine");
+        for (JsonElement e : optArray(team, "members"))
+        {
+            if (!e.isJsonObject()) continue;
+            JsonObject m = e.getAsJsonObject();
+            String k = optString(m, "k"), name = optString(m, "name"), rank = optString(m, "rank");
+            var row = new JPanel(new BorderLayout(4, 0));
+            row.setOpaque(false);
+            row.add(label("tfs-member-" + name, rank.isEmpty() ? name : name + " (" + rank + ")", PLAIN, LINE_PT, null), BorderLayout.CENTER);
+            if (!optBool(m, "me", false))
+            {
+                int v = optInt(votes, k, 0);
+                boolean on = !mine.contains(new JsonPrimitive(k));
+                JButton b = tabButton(v > 0 ? "Kick (" + v + "/" + optInt(team, "needed", 0) + ")" : "Vote to kick", "tfs-vote-" + name, () -> s.vote(tid, k, on));
+                b.setFont(b.getFont().deriveFont(CHIP_PT));
+                row.add(b, BorderLayout.EAST);
+            }
+            add(pin(left(row)));
+            JsonArray items = optArray(m, "items");
+            if (items.size() == 0) continue;
+            var grid = new JPanel(new GridLayout(0, 2));
+            grid.setName("tfs-items-" + name);
+            grid.setOpaque(false);
+            for (JsonElement i : items)
+            {
+                if (!i.isJsonArray() || i.getAsJsonArray().size() < 2) continue;
+                int id = i.getAsJsonArray().get(0).getAsInt(), q = i.getAsJsonArray().get(1).getAsInt();
+                JLabel l = label("tfs-item-" + name + "-" + id, gp(s.price(id) * q), PLAIN, CHIP_PT, MUTED);
+                p.icons.apply(l, id, q, q > 1);
+                grid.add(l);
+            }
+            add(pin(left(grid)));
+        }
+        addLine("tfs-me-", "You: " + gp(s.gained(tid)) + " gained, " + gp(optLong(optObject(f, "me"), "withdrawn", 0L)) + " withdrawn", INFO);
     }
 
     /** The pair's side margins: the narrow button takes 4 px a side from the wide one. */
@@ -204,6 +290,7 @@ final class TournamentInfoCard extends CapPanel
     /** {@code "Swiss"} — the format capitalised, Swiss when unset. */
     static String formatLabel(Tourney t)
     {
+        if (t.isTfs()) return TfsSvc.LABEL;
         return t.format.isEmpty() ? "Swiss" : Character.toUpperCase(t.format.charAt(0)) + t.format.substring(1);
     }
 

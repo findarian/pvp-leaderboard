@@ -10,6 +10,7 @@ import java.util.concurrent.*;
 import javax.crypto.*;
 import javax.crypto.spec.*;
 import javax.inject.*;
+import net.runelite.api.coords.*;
 import net.runelite.client.*;
 import okhttp3.*;
 
@@ -119,12 +120,31 @@ public class ResultSender
             body.addProperty("tournament_forfeit", match.getTournamentForfeit());
         }
 
+        if (match.isColdStart())
+        {
+            body.addProperty("cold_start", true);
+        }
+
+        tile(body, "death", match.getDeathTile());
+        tile(body, "killer", match.getKillerTile());
+        if (match.getItemsStart() != null) body.add("items_start", match.getItemsStart());
+        if (match.getItemsEnd() != null) body.add("items_end", match.getItemsEnd());
+
         if (match.getPerf() != null)
         {
             match.getPerf().forEach(body::addProperty);
         }
 
         return gson.toJson(body);
+    }
+
+    /** {@code p} as {@code name}_x, _y and _plane; nothing without a tile. */
+    private static void tile(JsonObject body, String name, WorldPoint p)
+    {
+        if (p == null) return;
+        body.addProperty(name + "_x", p.getX());
+        body.addProperty(name + "_y", p.getY());
+        body.addProperty(name + "_plane", p.getPlane());
     }
 
     private CompletableFuture<Boolean> submitSigned(String body, String clientUniqueId)

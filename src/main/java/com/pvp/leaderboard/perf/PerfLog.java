@@ -7,12 +7,13 @@ import java.util.function.*;
 import java.util.zip.Deflater;
 import net.runelite.api.kit.KitType;
 
-/** One fight's log for the match body: the local player's own items, worn sets, levels, prayers and attacks, one
- *  record each, and each stretch of quiet client ticks as one N record; no text once a bound is broken. */
+/** One fight's log for the match body: the local player's own items, worn sets, levels, prayers, Hitpoints level,
+ *  attacks, hitsplats no attack took and vengeance casts, one record each, and each stretch of quiet client ticks as
+ *  one N record; no text once a bound is broken. */
 final class PerfLog
 {
     static final int LIMIT = 65_536;
-    private static final String TYPES = "IGSABH";
+    private static final String TYPES = "IGSABHUV";
     private static final int[] CAPS = {256, 64, 4_000, 2_000};
     private static final KitType[] SLOTS = {KitType.HEAD, KitType.CAPE, KitType.AMULET, KitType.WEAPON, KitType.TORSO,
         KitType.SHIELD, KitType.LEGS, KitType.HANDS, KitType.BOOTS};
@@ -31,7 +32,7 @@ final class PerfLog
     PerfLog(boolean lms, IntFunction<int[]> stats)
     {
         this.stats = stats;
-        records.add("L2," + (lms ? 1 : 0));
+        records.add("L4," + (lms ? 1 : 0));
     }
 
     /** {@code tick} counted from the first state's. */
@@ -58,7 +59,8 @@ final class PerfLog
             sets.put(key, n);
             put('G', 0, "G," + n + "," + key);
         }
-        String now = s.lv[0] + "," + s.lv[1] + "," + s.lv[2] + "," + s.lv[3] + "," + s.lv[4] + "," + s.prayers + "," + n;
+        String now = s.lv[0] + "," + s.lv[1] + "," + s.lv[2] + "," + s.lv[3] + "," + s.lv[4] + "," + s.prayers + "," + n + ","
+            + s.hpLv;
         if (now.equals(state)) return;
         state = now;
         put('S', tick(tick), "S," + tick(tick) + "," + now);

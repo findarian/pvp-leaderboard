@@ -98,13 +98,16 @@ public class RankOverlay extends Overlay
     private volatile int noticeTick = -1; // Track tick for 1-per-tick display
 
     /**
-     * Represents a single MMR change notification.
+     * Represents a single MMR change notification, or a +GP text: its member ({@code null} for the player's own) and its
+     * gp, added to while it waits.
      */
     @AllArgsConstructor
     private static class MmrNotice {
         final double delta;
         final String bucketLabel;
         final boolean portalCapped;
+        final String from;
+        long gp;
     }
 
     @Inject
@@ -197,17 +200,38 @@ public class RankOverlay extends Overlay
      */
     public void showMmrDelta(double mmrDelta, String bucketLabel)
     {
-        queueNotice(new MmrNotice(mmrDelta, bucketLabel, false));
+        queueNotice(new MmrNotice(mmrDelta, bucketLabel, false, null, 0));
+    }
+
+    /** "+gp GP from <from>" ("+gp GP" for the player's own, {@code from} null) in the MMR text's queue while "Show +GP
+     *  text" is on; added to a text of the same member that still waits. */
+    public synchronized void showGp(String from, long gp)
+    {
+        for (MmrNotice n : noticeQueue)
+        {
+            if (n.gp > 0 && Objects.equals(n.from, from))
+            {
+                n.gp += gp;
+                return;
+            }
+        }
+        queueNotice(new MmrNotice(0, null, false, from, gp));
     }
 
     public void showCapped(String bucketLabel)
     {
-        queueNotice(new MmrNotice(0.0, bucketLabel, true));
+        queueNotice(new MmrNotice(0.0, bucketLabel, true, null, 0));
     }
 
-    private void queueNotice(MmrNotice notification)
+    /** The setting of {@code n}'s kind is on: "Show +GP text" for a +GP text, else "Show MMR Change". */
+    private boolean on(MmrNotice n)
     {
-        if (!config.showMmrChangeNotification())
+        return n.gp > 0 ? config.showTfsGpText() : config.showMmrChangeNotification();
+    }
+
+    private synchronized void queueNotice(MmrNotice notification)
+    {
+        if (!on(notification))
         {
             return;
         }
@@ -225,7 +249,7 @@ public class RankOverlay extends Overlay
     /**
      * Start displaying the next notification from the queue.
      */
-    private void startNotice()
+    private synchronized void startNotice()
     {
         MmrNotice next = noticeQueue.poll();
         if (next != null)
@@ -732,10 +756,6 @@ public class RankOverlay extends Overlay
             }
             return;
         }
-        if (!config.showMmrChangeNotification())
-        {
-            return;
-        }
 
         // Check if current notification duration has expired
         long durationMs = config.mmrDuration() * 1000L;
@@ -766,13 +786,19 @@ public class RankOverlay extends Overlay
         }
 
         MmrNotice notification = shownNotice;
+        // Each text waits out its time unseen while its own setting is off.
+        if (!on(notification))
+        {
+            return;
+        }
 
         // Calculate fade progress
         float progress = (float) elapsed / durationMs;
         int alpha = (int) (255 * (1.0f - progress));
         int floatOffset = (int) (progress * 30); // Float up 30 pixels
 
-        String text = noticeText(notification.delta, notification.bucketLabel, notification.portalCapped);
+        String text = notification.gp > 0 ? gpText(notification.from, notification.gp)
+            : noticeText(notification.delta, notification.bucketLabel, notification.portalCapped);
         Color baseColor = noticeColor(notification.delta, notification.portalCapped, config.colorblindMode());
         Color color = new Color(baseColor.getRed(), baseColor.getGreen(), baseColor.getBlue(), alpha);
 
@@ -798,6 +824,12 @@ public class RankOverlay extends Overlay
     {
         return (portalCapped ? PortalCap.LABEL : FightsPanel.change(mmrDelta) + " MMR")
             + (bucketLabel != null && !bucketLabel.isEmpty() ? " (" + bucketLabel + ")" : "");
+    }
+
+    /** "+150,000 GP from Alice", or "+150,000 GP" for the player's own ({@code from} null). */
+    static String gpText(String from, long gp)
+    {
+        return String.format(Locale.ROOT, "+%,d GP", gp) + (from == null ? "" : " from " + from);
     }
 
     /** White in colour-blind mode; else green for a gain or a capped fight, red for a loss. */

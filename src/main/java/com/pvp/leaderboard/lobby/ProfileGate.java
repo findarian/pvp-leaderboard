@@ -298,8 +298,7 @@ public final class ProfileGate implements JoinGate
         // Parse is_mod before any cumulative_stats early-return so a
         // mod account still surfaces the [MOD] chip on the self-preview
         // row even when match counts are absent (brand-new account,
-        // partial profile payload, etc.). Strict-boolean only — mirrors
-        // WebSocketLobbyService.parseMember's wire contract.
+        // partial profile payload, etc.). Strict-boolean only.
         JsonObject cum = JsonLenient.optObject(profile, "cumulative_stats");
         if (cum == null)
         {

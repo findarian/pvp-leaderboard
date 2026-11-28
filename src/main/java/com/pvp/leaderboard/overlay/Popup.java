@@ -8,8 +8,8 @@ import org.slf4j.*;
 import static java.awt.RenderingHints.*;
 
 /**
- * The OSRS Collection-Log pop-up frame the Match found and plugin-disable
- * warning pop-ups share: the palette, the fade, the frame with its title
+ * The OSRS Collection-Log pop-up frame of the plugin-disable
+ * warning pop-up: the palette, the fade, the frame with its title
  * separator centred at the top of the client (in fixed mode, of the game
  * view), and a render that never lets a throwable reach RuneLite's overlay
  * renderer. Each pop-up paints its own body.

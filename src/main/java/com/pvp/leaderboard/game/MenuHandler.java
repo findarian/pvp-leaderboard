@@ -84,8 +84,7 @@ public class MenuHandler
 
             // Open plugin side panel first so the panel exists/visible by the time
             // we ask it to switch tabs. openLookup() handles its own EDT
-            // marshalling + forces the Player Lookup tab to the foreground (the
-            // Matchmaking Lobby is the default tab).
+            // marshalling + forces the Player Lookup tab to the foreground.
             if (navButton != null) {
                 SwingUtilities.invokeLater(() -> clientToolbar.openPanel(navButton));
             }

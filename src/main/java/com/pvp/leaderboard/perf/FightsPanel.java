@@ -11,13 +11,16 @@ import java.time.*;
 import java.time.format.*;
 import java.util.*;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import javax.swing.*;
 import javax.swing.Timer;
 import net.runelite.client.config.*;
 
 /** The Performance tab: every stored fight, merged and filtered in memory, as cards 50 at a time (Individual fights)
  *  or as the Overall stats box; and the sync. A new fight adds one card; a filter change rebuilds once, after a short
- *  wait. The filter controls show and hide behind one button; that choice is kept in RuneLite's settings. */
+ *  wait. The filter controls show and hide behind one button and apply either way; that choice is kept in RuneLite's
+ *  settings. No Kill Fights and Custom View sit under them, always shown; turning Custom View on opens its editor in
+ *  the view's place. On a screen of another scale the whole tab is laid out again. */
 public class FightsPanel extends JPanel
 {
     static final String INDIVIDUAL = "individual fights", EST = "100% est.", MMR = "MMR Change";
@@ -27,15 +30,27 @@ public class FightsPanel extends JPanel
     private static final String GROUP = FightMonitor.CONFIG_GROUP, FILTERS = "perfFilters";
     // SYNC: private static final String CAPTION = "Allowed once per day, don't click unless there are missing matches locally";
     static final String[] LABELS = {"Off-pray", "Expected damage", "Damage", "Magic luck", "Offensive prayer",
-        "HP healed", "Hits on robes", "KO chances", "Ghost barrages"};
-    static final String[] SHORT = {"OP", "eD", "D", "M", "P", "HP", "rH", "KO", "GB"};
+        "HP healed", "Hits on robes", "KO chances", "Ghost barrages", "Special Attacks"};
+    static final String[] SHORT = {"OP", "eD", "D", "M", "P", "HP", "rH", "KO", "GB", "SA"};
+    /** Each row's description on hover, the ten rows in order, then MMR Change. */
+    static final String[] TIPS = {
+        "Off-pray: attacks made while the defender was not praying against that attack's style. Shown as off-prayer attacks / all attacks (%).",
+        "Expected damage: the average damage the attacks should have dealt, from each one's accuracy and max hit with both players' gear and prayers (the opponent's levels and prayers are assumed). In brackets: your ghost barrages' part, then the difference from the other side.",
+        "Damage: the damage dealt. Yours: your own hits on the opponent, with their poison, venom and burn. The opponent's: every hit on you in this fight. In brackets: the difference from the other side.",
+        "Magic luck: magic attacks that did not splash / all magic attacks. The % compares those hits with the number expected from each cast's accuracy: over 100% is lucky, under 100% unlucky.",
+        "Offensive prayer: your attacks made with that style's offensive prayer on (Piety, Ultimate Strength or Zeal; Rigour, Deadeye or Eagle Eye; Augury, Mystic Vigour or Mystic Might) / all your attacks. The opponent's prayers cannot be seen, so theirs shows 100% est.",
+        "HP healed: every rise in your hitpoints during the fight, from food, potions, spells or anything else. Only yours can be seen.",
+        "Hits on robes: melee and ranged attacks taken while wearing a body or legs with no ranged defence / all melee and ranged attacks taken. Lower is better.",
+        "KO chances: attacks that could have ended the fight, then the chance the target should have died from them: each one's chance to land and roll at least the hitpoints left, combined.",
+        "Ghost barrages: your barrages that gave magic experience without the spell's animation showing, with their expected damage in brackets. Only yours can be seen.",
+        "Special Attacks: special attacks made while the defender was not praying against them / all special attacks. In brackets: the expected damage lost to prayer, then the melee and ranged specials on a defender in robes / all specials (some weapons count robes the other way).",
+        "MMR Change: your rating change from this fight, once the leaderboard has recorded it."};
+    /** Whether the player is in combat with a player: no row description shows then. */
+    private static volatile BooleanSupplier combat = () -> false;
     /** Per row: 1 when the higher value is better, -1 when the lower is, 0 when the row is not compared by one number
-     *  (Off-pray has its own rule, {@link #offPray}). */
-    private static final int[] BETTER = {0, 1, 1, 1, 0, 0, -1, 1, 0};
+     *  (Off-pray and Special Attacks have their own rules, {@link #offPray} and {@link #specialsTones}). */
+    private static final int[] BETTER = {0, 1, 1, 1, 0, 0, -1, 1, 0, 0};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.ROOT);
-    static final Color WIN_BG = new Color(0x2b3a30), LOSS_BG = new Color(0x3c2b2b), WORSE = new Color(0xff6b6b);
-    /** Off-pray's colour on both sides when neither is ahead on one measure without being behind on the other. */
-    static final Color MIXED = new Color(0xffff00);
     /** The width a card's lines fit in: the side panel's 225 px less its padding and the card's. */
     static final int WIDTH = 190;
     /** The least space between a value and its row's label. */
@@ -53,7 +68,17 @@ public class FightsPanel extends JPanel
     // SYNC: private final JLabel caption = text("", Font.PLAIN, Ui.MUTED), grabLine = text("", Font.PLAIN, null);
     private final JComboBox<String> names = new JComboBox<>(), styles = new JComboBox<>(), rank = new JComboBox<>(),
         recent = new JComboBox<>(FightFilter.RECENT), show = new JComboBox<>(FightFilter.SHOW);
-    private final JCheckBox partials = new JCheckBox("Include partial fights", true);
+    private final JCheckBox partials = new JCheckBox("No Kill Fights", true), custom = new JCheckBox("Custom View");
+    /** The player search: its commands ({@link FightQuery}) and the name its other words make; empty at every start. */
+    private final JTextField search = new JTextField();
+    /** The settings keys holding whether Custom View is on and Overall stats' period. */
+    private static final String CUSTOM = "perfCustomView", PERIOD = "perfPeriod";
+    /** Overall stats' periods, each rolling back from now (All Time: none). */
+    static final String[] PERIODS = {"Today", "Week", "Month", "Year", "All Time"};
+    private static final long[] PERIOD_SECONDS = {86_400L, 7 * 86_400L, 30 * 86_400L, 365 * 86_400L, 0};
+    private final JPanel periods = new JPanel(new GridBagLayout()), overall = Ui.column();
+    /** The period Overall stats counts, in seconds back from now (0: all time). */
+    private long period;
     private final FightFilter filter = new FightFilter();
     Timer debounce;
     private List<FightLog.Fight> merged = new ArrayList<>(), shown = new ArrayList<>();
@@ -62,7 +87,7 @@ public class FightsPanel extends JPanel
     private final Map<FightLog.Fight, FightLog.Fight> counted = new IdentityHashMap<>();
     /** The Played as names, by canonical name, A-Z. */
     private final TreeMap<String, String> known = new TreeMap<>();
-    private boolean quiet;
+    private boolean quiet, boxShown, boxStale;
     private int built, limit = PAGE;
 
     // SYNC: public FightsPanel(FightStore store, Grab grab, ConfigManager config)
@@ -99,6 +124,28 @@ public class FightsPanel extends JPanel
         for (int i = 0; i < 7; i++) rank.addItem(FightFilter.TIERS[i]);
         show.setName("perf-show");
         partials.setName("perf-partials");
+        partials.setForeground(Color.WHITE);
+        custom.setName("perf-custom");
+        custom.setForeground(Color.WHITE);
+        for (JCheckBox box : new JCheckBox[]{partials, custom})
+        {
+            box.setFont(Ui.smallFont());
+            box.setIconTextGap(1);
+            box.setMargin(new Insets(2, 0, 2, 0));
+        }
+        custom.setToolTipText("Choose the rows to show. Also in config settings under Performance custom view.");
+        custom.addItemListener(e ->
+        {
+            if (quiet) return;
+            if (custom.isSelected()) edit();
+            else if (editor != null) close();
+            else
+            {
+                PerfLook.custom = false;
+                config.setConfiguration(GROUP, CUSTOM, "false");
+                redraw();
+            }
+        });
         recent.setName("perf-recent");
         recent.setEditable(true);
         for (ItemSelectable c : new ItemSelectable[]{names, styles, rank, show, partials}) c.addItemListener(e -> filtered());
@@ -108,8 +155,40 @@ public class FightsPanel extends JPanel
         filters.add(field("Minimum opponent rank", rank));
         filters.add(field("Show", show));
         filters.add(field("Most recent fights", recent));
+        JPanel checks = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        checks.setOpaque(false);
+        checks.add(partials);
+        checks.add(Box.createHorizontalStrut(2));
+        checks.add(custom);
         top.add(Ui.left(filters));
-        top.add(Ui.left(Ui.pin(partials)));
+        top.add(Ui.left(Ui.pin(checks)));
+        search.setName("perf-search");
+        search.setFont(Ui.smallFont());
+        search.putClientProperty("JTextField.placeholderText", "Search players");
+        search.setToolTipText("<html>Click a fight to show only that player; click again to show all<br>Click FAQ to see all search"
+            + " commands you can use</html>");
+        search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener()
+        {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent e)
+            {
+                filtered();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent e)
+            {
+                filtered();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent e)
+            {
+                filtered();
+            }
+        });
+        top.add(Box.createVerticalStrut(4));
+        top.add(Ui.left(Ui.pin(search)));
         filters("true".equals(config.getConfiguration(GROUP, FILTERS)));
         add(top, BorderLayout.NORTH);
         add(view, BorderLayout.CENTER);
@@ -120,13 +199,116 @@ public class FightsPanel extends JPanel
         more.addActionListener(e -> page(limit += PAGE));
         cards.add(Ui.left(list));
         cards.add(Ui.left(more));
+        box.setBackground(PerfLook.CARD);
+        box.setBorder(outlined());
+        for (int i = 0; i < PERIODS.length; i++)
+        {
+            String label = PERIODS[i];
+            JButton b = new JButton(label);
+            b.setName("perf-period");
+            b.setFont(Ui.smallFont());
+            b.setMargin(new Insets(2, 0, 2, 0));
+            b.setFocusPainted(false);
+            b.addActionListener(e -> period(label, true));
+            GridBagConstraints at = new GridBagConstraints();
+            at.gridx = i;
+            at.weightx = 1;
+            at.fill = GridBagConstraints.HORIZONTAL;
+            at.insets = new Insets(0, i == 0 ? 0 : 2, 0, 0);
+            periods.add(b, at);
+        }
+        periods.setOpaque(false);
+        overall.setOpaque(false);
+        overall.add(Ui.left(Ui.pin(periods)));
+        overall.add(Box.createVerticalStrut(4));
+        overall.add(Ui.left(box));
+        readSettings();
+        String chosen = config.getConfiguration(GROUP, PERIOD);
+        period(chosen == null ? PERIODS[4] : chosen, false);
         store.setListener(f -> SwingUtilities.invokeLater(() -> changed(f)));
+        addPropertyChangeListener("graphicsConfiguration", e -> SwingUtilities.invokeLater(this::relayout));
         // SYNC: grab.setListener(() -> SwingUtilities.invokeLater(this::grabLine));
         // SYNC: addHierarchyListener(e -> {
             // SYNC: if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) grab.opened();
         // SYNC: });
         show(INDIVIDUAL);
         refresh();
+    }
+
+    /** Every container in the tab laid out again, at the text widths of the screen it is on now. */
+    private void relayout()
+    {
+        invalidateAll(this);
+        revalidate();
+        repaint();
+    }
+
+    private static void invalidateAll(Container c)
+    {
+        c.invalidate();
+        for (Component k : c.getComponents()) if (k instanceof Container) invalidateAll((Container) k);
+    }
+
+    /** Custom View's editor, shown in the view's place; null while closed. */
+    private CustomViewEditor editor;
+    /** The editor with the Row names choice above it, and the choice. */
+    private JComponent editing;
+    private JComboBox<PvPLeaderboardConfig.RowNames> rowNames;
+
+    /** The editor in the view's place, its rows ticked as the saved view: the newest fight's card, else a fixed
+     *  sample's, every row shown (a dash for a style not known), with Overall stats' wins, losses and ties for it. */
+    private void edit()
+    {
+        FightLog.Fight f = merged.isEmpty() ? FightStore.parse(CustomViewEditor.SAMPLE) : merged.get(0);
+        StreakBucket b = StreakBucket.forKey(f.style);
+        OverallStats o = new OverallStats();
+        o.add(f, 1);
+        JComponent c = card(f.result, when(f.endSec) + (f.marks.contains("s") ? SYNCED : ""), f.world > 0 ? "W" + f.world
+            : null, b == null ? "-" : b.label, or(f.self), or(f.rank), f.opponent, or(f.oppRank), f.mine, f.theirs,
+            mmr(f.change));
+        editor = new CustomViewEditor((JComponent) c.getComponent(0), lined(vs(text("Wins: " + count(o.wins), Font.PLAIN,
+            Color.WHITE), text("Losses: " + count(o.losses), Font.PLAIN, Color.WHITE), text("Ties: " + count(o.ties),
+            Font.PLAIN, Color.WHITE))), PerfLook.rows, this::confirm, () -> custom.setSelected(false));
+        rowNames = new JComboBox<>(PvPLeaderboardConfig.RowNames.values());
+        rowNames.setName("perf-row-names");
+        rowNames.setSelectedItem(shownNames());
+        editing = Ui.column();
+        editing.add(field("Row names", rowNames));
+        editing.add(editor);
+        show(boxShown ? "overall stats" : INDIVIDUAL);
+    }
+
+    /** The editor's ticks kept where the config page reads them (each one that changed), Custom View on, and the view
+     *  again with those rows. */
+    private void confirm(boolean[] ticks)
+    {
+        for (int r = 0; r < ticks.length; r++)
+        {
+            if (ticks[r] != PerfLook.rows[r]) config.setConfiguration(GROUP, PerfLook.ROW_KEYS[r], String.valueOf(ticks[r]));
+        }
+        PerfLook.rows = ticks;
+        PvPLeaderboardConfig.RowNames n = (PvPLeaderboardConfig.RowNames) rowNames.getSelectedItem();
+        if (n != shownNames()) config.setConfiguration(GROUP, "perfRowNames", n.name());
+        PerfLook.shortNames = n == PvPLeaderboardConfig.RowNames.OFF;
+        PerfLook.noNames = n == PvPLeaderboardConfig.RowNames.NONE;
+        PerfLook.custom = true;
+        config.setConfiguration(GROUP, CUSTOM, "true");
+        close();
+        redraw();
+    }
+
+    /** The side panel's Row names as the cards show them now. */
+    private static PvPLeaderboardConfig.RowNames shownNames()
+    {
+        return PerfLook.noNames ? PvPLeaderboardConfig.RowNames.NONE
+            : PerfLook.shortNames ? PvPLeaderboardConfig.RowNames.OFF : PvPLeaderboardConfig.RowNames.DYNAMIC;
+    }
+
+    /** The editor gone, the view chosen back in its place. */
+    private void close()
+    {
+        editor = null;
+        show(boxShown ? "overall stats" : INDIVIDUAL);
     }
 
     /** The button: the filter controls the other way, the choice kept in RuneLite's settings. */
@@ -193,7 +375,7 @@ public class FightsPanel extends JPanel
         if (shown.isEmpty()) list.removeAll();
         shown.add(0, f);
         count(f);
-        list.add(card(f), 0);
+        list.add(cardFor(f), 0);
         built++;
         if (filter.recent > 0 && shown.size() > filter.recent) uncount(shown.remove(shown.size() - 1));
         while (built > Math.min(limit, shown.size())) list.remove(--built);
@@ -216,7 +398,7 @@ public class FightsPanel extends JPanel
             if (i < built)
             {
                 list.remove(i);
-                list.add(card(f), i);
+                list.add(cardFor(f), i);
             }
         }
         else if (i >= 0) leave(i);
@@ -239,7 +421,7 @@ public class FightsPanel extends JPanel
         count(f);
         if (p <= built && p < limit)
         {
-            list.add(card(f), p);
+            list.add(cardFor(f), p);
             built++;
         }
         if (filter.recent > 0 && shown.size() > filter.recent)
@@ -267,7 +449,7 @@ public class FightsPanel extends JPanel
             count(next);
         }
         if (shown.isEmpty()) note();
-        while (built < Math.min(limit, shown.size())) list.add(card(shown.get(built++)));
+        while (built < Math.min(limit, shown.size())) list.add(cardFor(shown.get(built++)));
     }
 
     /** {@code f}'s index among the shown fights: after each shown fight that comes before it in the merged list. */
@@ -297,6 +479,7 @@ public class FightsPanel extends JPanel
     /** {@code f} into the totals as it is now, remembered as counted. */
     private void count(FightLog.Fight f)
     {
+        if (period > 0 && f.endSec < filter.now.getAsLong() - period) return;
         FightLog.Fight c = new FightLog.Fight(f.endSec, f.opponent, f.result, f.world, f.mine.clone(), f.theirs.clone());
         c.change = f.change;
         counted.put(f, c);
@@ -372,6 +555,9 @@ public class FightsPanel extends JPanel
         filter.min = rank.getSelectedIndex() - 1;
         filter.result = FightFilter.RESULTS[show.getSelectedIndex()];
         filter.partials = partials.isSelected();
+        FightQuery q = FightQuery.of(search.getText());
+        filter.search = q.name;
+        filter.query = q.test;
         shown = filter.apply(merged);
         totals = new OverallStats();
         counted.clear();
@@ -395,7 +581,7 @@ public class FightsPanel extends JPanel
     /** The cards up to {@code to}, after those built. */
     private void page(int to)
     {
-        while (built < Math.min(to, shown.size())) list.add(card(shown.get(built++)));
+        while (built < Math.min(to, shown.size())) list.add(cardFor(shown.get(built++)));
         more.setVisible(shown.size() > built);
         list.revalidate();
         list.repaint();
@@ -403,34 +589,207 @@ public class FightsPanel extends JPanel
 
     private void show(String key)
     {
-        Ui.styleBucketBar(bar, key);
+        tabs(bar, key, 4);
+        boxShown = !INDIVIDUAL.equals(key);
         view.removeAll();
-        view.add(INDIVIDUAL.equals(key) ? cards : box, BorderLayout.NORTH);
+        view.add(editor != null ? editing : boxShown ? overall : cards, BorderLayout.NORTH);
+        if (boxShown && boxStale) box();
         view.revalidate();
         view.repaint();
     }
 
     /** The Overall stats box from the running totals: its heading, the name played as and "Opponents" once, the wins,
-     *  losses and ties, your net MMR Change, then the nine rows as on a card, in the card's colours. */
+     *  losses and ties, your net MMR Change, then the ten rows as on a card, in the card's colours. Drawn only while its
+     *  view shows; otherwise marked to be drawn when it next shows. */
     private void box()
     {
+        boxStale = !boxShown;
+        if (boxStale) return;
         box.removeAll();
-        box.add(vs(text("Overall stats", Font.BOLD, null), null,
-            text(count(totals.fights) + (totals.fights == 1 ? " fight" : " fights"), Font.PLAIN, Ui.MUTED)));
-        box.add(vs(text(filter.self == null ? "All names" : filter.self, Font.BOLD, null), null, text("Opponents", Font.BOLD, null)));
-        box.add(vs(text("Wins: " + count(totals.wins), Font.PLAIN, null), text("Losses: " + count(totals.losses), Font.PLAIN, null),
-            text("Ties: " + count(totals.ties), Font.PLAIN, null)));
-        String net = totals.mmr();
-        box.add(vs(text(net, Font.PLAIN, gain(net)), text(MMR, Font.PLAIN, Ui.MUTED), text("-", Font.PLAIN, null)));
-        String[] mine = totals.mine(), theirs = totals.theirs(), a = totals.compared(0), b = totals.compared(1);
-        for (int i = 0; i < 9; i++)
+        box.add(vs(text("Overall stats", Font.BOLD, Color.WHITE), null,
+            text(count(totals.fights) + (totals.fights == 1 ? " fight" : " fights"), Font.PLAIN, Color.WHITE)));
+        if (PerfLook.shows(PerfLook.NAMES))
         {
-            Color[] tone = tones(i, a[i], b[i]);
-            JLabel left = text(mine[i], Font.PLAIN, tone[0]), right = text(theirs[i], Font.PLAIN, tone[1]);
-            box.add(vs(left, rowLabel(i, left, right), right));
+            box.add(lined(vs(text(filter.self == null ? "All names" : filter.self, Font.BOLD, Color.WHITE), null,
+                text("Opponents", Font.BOLD, Color.WHITE))));
+        }
+        if (PerfLook.shows(PerfLook.RECORD))
+        {
+            box.add(lined(vs(text("Wins: " + count(totals.wins), Font.PLAIN, Color.WHITE),
+                text("Losses: " + count(totals.losses), Font.PLAIN, Color.WHITE),
+                text("Ties: " + count(totals.ties), Font.PLAIN, Color.WHITE))));
+        }
+        if (PerfLook.shows(PerfLook.MMR)) box.add(mmrRow(totals.mmr()));
+        String[] mine = totals.mine(), theirs = totals.theirs(), a = totals.compared(0), b = totals.compared(1);
+        double[] ea = totals.expected(0), eb = totals.expected(1);
+        for (int i = 0; i < LABELS.length; i++)
+        {
+            if (!PerfLook.stat(i)) continue;
+            JLabel left, right;
+            if (i == 1 || i == 2)
+            {
+                double x = i == 1 ? ea[0] : totals.damage(0), y = i == 1 ? eb[0] : totals.damage(1);
+                Color[] tone = tones(i, OverallStats.num(x), OverallStats.num(y));
+                left = delta(x, i == 1 ? ea[1] : 0, y, tone[0]);
+                right = delta(y, i == 1 ? eb[1] : 0, x, tone[1]);
+            }
+            else
+            {
+                Color[] tone = tones(i, a[i], b[i]);
+                left = text(mine[i], Font.PLAIN, white(tone[0]));
+                right = text(theirs[i], Font.PLAIN, white(tone[1]));
+            }
+            box.add(lined(vs(left, rowLabel(i, left, right), right)));
         }
         box.revalidate();
         box.repaint();
+    }
+
+    /** The settings this tab draws with: Colorblind Mode, Row names, Custom View and its rows. */
+    private void readSettings()
+    {
+        PerfLook.colorblind = flag("colorblindMode", false);
+        PerfLook.shortNames = "OFF".equals(config.getConfiguration(GROUP, "perfRowNames"));
+        PerfLook.noNames = "NONE".equals(config.getConfiguration(GROUP, "perfRowNames"));
+        boolean[] rows = new boolean[PerfLook.ROW_KEYS.length];
+        for (int i = 0; i < rows.length; i++) rows[i] = flag(PerfLook.ROW_KEYS[i], PerfLook.ROW_DEFAULTS[i]);
+        PerfLook.rows = rows;
+        PerfLook.custom = flag(CUSTOM, false);
+        quiet = true;
+        custom.setSelected(PerfLook.custom || editor != null);
+        quiet = false;
+    }
+
+    /** A setting this tab draws with changed: every built card and the box again. */
+    public void settingsChanged()
+    {
+        readSettings();
+        redraw();
+    }
+
+    /** Every built card and the box drawn again, with the fights and filters as they are. */
+    private void redraw()
+    {
+        list.removeAll();
+        built = 0;
+        if (shown.isEmpty()) note();
+        page(limit);
+        box();
+    }
+
+    private boolean flag(String key, boolean def)
+    {
+        String v = config.getConfiguration(GROUP, key);
+        return v == null ? def : Boolean.parseBoolean(v);
+    }
+
+    /** Overall stats' period: {@code label} chosen (All Time when unknown), kept in the settings when {@code save}, and
+     *  the shown fights counted again. */
+    private void period(String label, boolean save)
+    {
+        int k = Arrays.asList(PERIODS).indexOf(label);
+        if (k < 0) k = PERIODS.length - 1;
+        period = PERIOD_SECONDS[k];
+        if (save) config.setConfiguration(GROUP, PERIOD, PERIODS[k]);
+        tabs(periods, PERIODS[k], 2);
+        totals = new OverallStats();
+        counted.clear();
+        for (FightLog.Fight f : shown) count(f);
+        box();
+    }
+
+    /** {@code bar}'s buttons as the side panel's tabs: white text, the one reading {@code active} underlined in green,
+     *  {@code side} px of space each side of the text. */
+    static void tabs(Container bar, String active, int side)
+    {
+        for (Component c : bar.getComponents())
+        {
+            if (!(c instanceof JButton)) continue;
+            JButton b = (JButton) c;
+            boolean on = b.getText().equalsIgnoreCase(active);
+            b.setForeground(Color.WHITE);
+            b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 3, 0,
+                on ? Ui.ACCENT : Ui.DIVIDER), BorderFactory.createEmptyBorder(2, side, 0, side)));
+        }
+    }
+
+    /** {@code row} under a thin line: every row of a card or the box but the first. */
+    private static JComponent lined(JComponent row)
+    {
+        JPanel p = new JPanel(new BorderLayout());
+        p.setOpaque(false);
+        p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, PerfLook.LINE),
+            BorderFactory.createEmptyBorder(1, 0, 0, 0)));
+        p.add(row);
+        return Ui.left(p);
+    }
+
+    private static Color white(Color c)
+    {
+        return c == null ? Color.WHITE : c;
+    }
+
+    /** Expected damage or Damage on one side, as a label: {@code v} (that side's ghost barrage part, {@code ghost},
+     *  already in it and shown after it in its colour when there is one), then the difference from the other side's
+     *  {@code other}; "-" when {@code v} is not known. */
+    static JLabel delta(double v, double ghost, double other, Color tone)
+    {
+        String[] p = deltaParts(v, ghost, other);
+        Color c = white(tone);
+        if (p == null) return text("-", Font.PLAIN, Color.WHITE);
+        if (p[1] == null) return text(p[0] + p[2], Font.PLAIN, c);
+        JLabel l = text("", Font.PLAIN, c);
+        // HTML last: a label parses its HTML again on every font or colour change
+        l.setText("<html>" + run(c, p[0]) + run(PerfLook.ghost(), p[1]) + run(c, p[2]) + "</html>");
+        return l;
+    }
+
+    /** {@code s} in {@code c} as HTML; nothing for "". */
+    private static String run(Color c, String s)
+    {
+        return s.isEmpty() ? "" : "<font color='" + PerfLook.hex(c) + "'>" + s + "</font>";
+    }
+
+    /** {@link #delta}'s parts: the value as shown, the ghost barrage part ("(+21)") or null, and the difference from
+     *  the other side's value as shown ("(-30)", "(0)"; "" when that is not known); null when {@code v} is not known. */
+    static String[] deltaParts(double v, double ghost, double other)
+    {
+        if (Double.isNaN(v)) return null;
+        String shown = OverallStats.num(v);
+        String g = ghost > 0 && !"0".equals(OverallStats.num(ghost)) ? "(+" + OverallStats.num(ghost) + ")" : null;
+        if (Double.isNaN(other)) return new String[]{shown, g, ""};
+        double d = Double.parseDouble(shown) - Double.parseDouble(OverallStats.num(other));
+        String ds = d > 1e-9 ? "(+" + OverallStats.num(d) + ")" : d < -1e-9 ? "(-" + OverallStats.num(-d) + ")" : "(0)";
+        return new String[]{shown, g, ds};
+    }
+
+    /** A stored side's ghost barrage part: the last part of "count/part" (yours) or the synced part alone (theirs);
+     *  0 for none. */
+    static double ghostPart(String raw)
+    {
+        if (raw == null || raw.isEmpty() || "-".equals(raw)) return 0;
+        try
+        {
+            double v = Double.parseDouble(raw.substring(raw.lastIndexOf('/') + 1));
+            return v > 0 ? v : 0;
+        }
+        catch (NumberFormatException e)
+        {
+            return 0;
+        }
+    }
+
+    /** A stored single number; NaN when it does not read. */
+    static double number(String raw)
+    {
+        try
+        {
+            return raw == null ? Double.NaN : Double.parseDouble(raw);
+        }
+        catch (NumberFormatException e)
+        {
+            return Double.NaN;
+        }
     }
 
     private static String count(int n)
@@ -446,6 +805,31 @@ public class FightsPanel extends JPanel
         // SYNC: grabLine.setVisible(!t.isEmpty());
     // SYNC: }
 
+    /** {@code f}'s card; a click on it shows only its opponent's fights (typed into the search), or every fight again
+     *  when a search is in place. */
+    private JComponent cardFor(FightLog.Fight f)
+    {
+        JComponent c = card(f);
+        MouseAdapter click = new MouseAdapter()
+        {
+            @Override
+            public void mouseClicked(MouseEvent e)
+            {
+                search.setText(search.getText().trim().isEmpty() ? f.opponent : "");
+            }
+        };
+        clickable(c, click);
+        return c;
+    }
+
+    /** {@code c} and everything in it answer {@code l}, with the hand cursor. */
+    private static void clickable(Component c, MouseListener l)
+    {
+        c.addMouseListener(l);
+        c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        if (c instanceof Container) for (Component k : ((Container) c).getComponents()) clickable(k, l);
+    }
+
     private static JComponent card(FightLog.Fight f)
     {
         StreakBucket b = StreakBucket.forKey(f.style);
@@ -458,24 +842,16 @@ public class FightsPanel extends JPanel
         return s == null || s.isEmpty() ? null : s;
     }
 
-    /** A rating change as shown: signed to one decimal ("+7.9", "-9.7"), "0.0" for none, "-" when not known. */
+    /** A rating change as shown: as {@link #change(double)} shows it ("+7.93", "-9.71", "0.00"), "-" when not known. */
     static String mmr(String change)
     {
-        try
-        {
-            double v = Math.round(Double.parseDouble(change) * 10) / 10.0;
-            return v == 0 ? "0.0" : String.format(Locale.ROOT, "%+.1f", v);
-        }
-        catch (RuntimeException e)
-        {
-            return "-";
-        }
+        return change(number(change));
     }
 
     /** A rating change's colour: green for a gain, red for a loss, none for "0.0" or "-". */
     static Color gain(String mmr)
     {
-        return mmr.startsWith("+") ? Ui.GREEN : mmr.length() > 1 && mmr.startsWith("-") ? WORSE : null;
+        return mmr.startsWith("+") ? PerfLook.better() : mmr.length() > 1 && mmr.startsWith("-") ? PerfLook.worse() : null;
     }
 
     /** A match row's rating change in the new system as {@link #change(double)} shows it; "-" for none. */
@@ -492,14 +868,20 @@ public class FightsPanel extends JPanel
         return r == 0 ? "0.00" : String.format(Locale.ROOT, "%+.2f", r);
     }
 
+    /** A side's stored value {@code i}; "-" past its values (a fight saved before special attacks has nine). */
+    static String at(String[] side, int i)
+    {
+        return i < side.length ? side[i] : "-";
+    }
+
     static String when(long sec)
     {
         return WHEN.format(Instant.ofEpochSecond(sec).atZone(ZoneId.systemDefault()));
     }
 
-    /** One fight: its date, world (when known) and result on the top line, each player's rank above their name in
-     *  the rank's colour (yours left, theirs right; a name not known is left blank) with the style between them, the
-     *  nine rows, then your rating change ({@code mmr}, no row for null); tinted for a win or a loss. */
+    /** One fight: its date, world (when known) and result ("No kill" for a partial fight) on the top line, each
+     *  player's rank above their name in the rank's colour (yours left, theirs right; a name not known is left blank)
+     *  with the style between them, the ten rows, then your rating change ({@code mmr}, no row for null). */
     static JComponent card(String result, String date, String world, String style, String myName, String myRank,
         String theirName, String theirRank, String[] mine, String[] theirs, String mmr)
     {
@@ -507,44 +889,141 @@ public class FightsPanel extends JPanel
         Ui.cardStyle(c);
         c.setName("perf-card");
         String res = result.toLowerCase(Locale.ROOT);
-        c.setBackground("win".equals(res) ? WIN_BG : "loss".equals(res) ? LOSS_BG : Ui.CARD_BG);
-        String r = res.isEmpty() ? "" : Character.toUpperCase(res.charAt(0)) + res.substring(1);
-        c.add(vs(text(date, Font.PLAIN, Ui.MUTED), world == null ? null : text(world, Font.PLAIN, Ui.MUTED),
-            text(r, Font.BOLD, "win".equals(res) ? Ui.GREEN : "loss".equals(res) ? WORSE : Ui.MUTED)));
-        if (myRank != null || theirRank != null || style != null)
+        c.setBackground(PerfLook.CARD);
+        c.setBorder(outlined());
+        String r = "partial".equals(res) ? "No kill" : res.isEmpty() ? "" : Character.toUpperCase(res.charAt(0)) + res.substring(1);
+        c.add(vs(text(date, Font.PLAIN, Color.WHITE), world == null ? null : text(world, Font.PLAIN, Color.WHITE),
+            text(r, Font.BOLD, PerfLook.result(res))));
+        if ((myRank != null || theirRank != null || style != null) && PerfLook.shows(PerfLook.RANKS))
         {
-            c.add(vs(text(myRank, Font.PLAIN, tint(myRank)), style == null ? null : text(style, Font.PLAIN, null),
-                text(theirRank, Font.PLAIN, tint(theirRank))));
+            c.add(lined(vs(text(myRank, Font.PLAIN, tint(myRank)),
+                style == null ? null : text(style, Font.PLAIN, Color.WHITE), text(theirRank, Font.PLAIN, tint(theirRank)))));
         }
         JLabel them = text(theirName, Font.BOLD, tint(theirRank));
         them.setName("perf-opponent");
-        c.add(vs(text(myName, Font.BOLD, tint(myRank)), null, them));
-        for (int i = 0; i < 9; i++)
+        if (PerfLook.shows(PerfLook.NAMES)) c.add(lined(vs(text(myName, Font.BOLD, tint(myRank)), null, them)));
+        for (int i = 0; i < LABELS.length; i++)
         {
-            Color[] tone = tones(i, mine[i], theirs[i]);
-            JLabel left = text(shown(i, mine[i]), Font.PLAIN, tone[0]),
-                right = text(shownTheirs(i, theirs[i]), Font.PLAIN, tone[1]);
-            c.add(vs(left, rowLabel(i, left, right), right));
+            if (!PerfLook.stat(i)) continue;
+            JLabel left, right;
+            if (i == 1 || i == 2)
+            {
+                double gm = i == 1 ? ghostPart(mine[8]) : 0, gt = i == 1 ? ghostPart(theirs[8]) : 0;
+                double x = number(mine[i]) + gm, y = number(theirs[i]) + gt;
+                Color[] tone = tones(i, OverallStats.num(x), OverallStats.num(y));
+                left = delta(x, gm, y, tone[0]);
+                right = delta(y, gt, x, tone[1]);
+            }
+            else
+            {
+                String m = at(mine, i), t = at(theirs, i);
+                Color[] tone = tones(i, m, t);
+                left = text(shown(i, m), Font.PLAIN, white(tone[0]));
+                right = text(shownTheirs(i, t), Font.PLAIN, white(tone[1]));
+            }
+            c.add(lined(vs(left, rowLabel(i, left, right), right)));
         }
-        if (mmr != null) c.add(vs(text(mmr, Font.PLAIN, gain(mmr)), text(MMR, Font.PLAIN, Ui.MUTED), text("-", Font.PLAIN, null)));
-        return Ui.pin(c);
+        if (mmr != null && PerfLook.shows(PerfLook.MMR)) c.add(mmrRow(mmr));
+        JPanel spaced = new JPanel(new BorderLayout());
+        spaced.setOpaque(false);
+        spaced.setBorder(BorderFactory.createEmptyBorder(0, 0, GAP_BETWEEN, 0));
+        spaced.add(Ui.pin(c));
+        return Ui.pin(Ui.left(spaced));
+    }
+
+    /** The space under each card, so each one's outline stands apart. */
+    private static final int GAP_BETWEEN = 4;
+
+    /** A card's and the box's edge: a thin white outline, then the card's padding inside it. */
+    private static javax.swing.border.Border outlined()
+    {
+        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Color.WHITE),
+            BorderFactory.createEmptyBorder(4, 6, 6, 6));
     }
 
     /** Row {@code i}'s name between {@code left} and {@code right}: in full when the three fit one line, else short
-     *  with the full name on hover. */
+     *  with the full name on hover; chosen again each time its line is laid out. With Row names Off no name, and the
+     *  full name on hover over the two values. */
     private static JLabel rowLabel(int i, JLabel left, JLabel right)
     {
-        JLabel full = text(LABELS[i], Font.PLAIN, Ui.MUTED);
-        int w = left.getPreferredSize().width + full.getPreferredSize().width + right.getPreferredSize().width;
-        if (w + 2 * GAP <= WIDTH) return full;
-        JLabel brief = text(SHORT[i], Font.PLAIN, Ui.MUTED);
-        brief.setToolTipText(LABELS[i]);
-        return brief;
+        RowName name = new RowName(LABELS[i], SHORT[i], tip(i));
+        name.fit(WIDTH - left.getPreferredSize().width - right.getPreferredSize().width - 2 * GAP);
+        hover(tip(i), left, right);
+        return name;
+    }
+
+    /** With Row names Off, {@code tip} on hover over a row's two values. */
+    private static void hover(String tip, JLabel left, JLabel right)
+    {
+        if (!PerfLook.noNames) return;
+        left.setToolTipText(tip);
+        right.setToolTipText(tip);
+    }
+
+    /** Description {@code i} wrapped to the side panel's text width (130 of HTML's px, about 170 px on screen). */
+    static String tip(int i)
+    {
+        return "<html><body style='width:130px'>" + TIPS[i] + "</body></html>";
+    }
+
+    /** Whether the player is in combat with a player, read when a row description would show. */
+    public static void combat(BooleanSupplier inCombat)
+    {
+        combat = inCombat;
+    }
+
+    /** A label whose hover never shows while the player is in combat with a player. */
+    static class Tip extends JLabel
+    {
+        @Override
+        public String getToolTipText(MouseEvent e)
+        {
+            return combat.getAsBoolean() ? null : super.getToolTipText(e);
+        }
+    }
+
+    /** The MMR Change row: {@code mmr} in its colour, the row's name (none with Row names Off), "-" for the opponent. */
+    private static JComponent mmrRow(String mmr)
+    {
+        JLabel left = text(mmr, Font.PLAIN, white(gain(mmr))), right = text("-", Font.PLAIN, Color.WHITE);
+        JLabel name = text(PerfLook.noNames ? "" : MMR, Font.PLAIN, Color.WHITE);
+        if (!PerfLook.noNames) name.setToolTipText(tip(10));
+        hover(tip(10), left, right);
+        return lined(vs(left, name, right));
+    }
+
+    /** A row's name: in full when {@code room} px hold it, else short with the full name on hover; short only with
+     *  Row names Shortened, none with Row names Off. */
+    private static final class RowName extends Tip
+    {
+        private final String full, brief, tip;
+        private final boolean always = PerfLook.shortNames, none = PerfLook.noNames;
+
+        RowName(String full, String brief, String tip)
+        {
+            this.full = full;
+            this.brief = brief;
+            this.tip = tip;
+            setFont(getFont().deriveFont(Font.PLAIN, Ui.smallFont().getSize2D()));
+            setForeground(Color.WHITE);
+        }
+
+        void fit(int room)
+        {
+            Insets in = getInsets();
+            boolean whole = !always && !none && getFontMetrics(getFont()).stringWidth(full) + in.left + in.right <= room;
+            String t = none ? "" : whole ? full : brief, hover = none ? null : tip;
+            if (!t.equals(getText())) setText(t);
+            if (!Objects.equals(hover, getToolTipText())) setToolTipText(hover);
+        }
     }
 
     private static JLabel text(String s, int style, Color fg)
     {
-        return Ui.label(null, s == null ? "" : s, style, Ui.smallFont().getSize2D(), fg);
+        JLabel l = Ui.font(new Tip(), style, Ui.smallFont().getSize2D());
+        l.setText(s == null ? "" : s);
+        if (fg != null) l.setForeground(fg);
+        return l;
     }
 
     private static Color tint(String rank)
@@ -586,7 +1065,7 @@ public class FightsPanel extends JPanel
     }
 
     /** One line of three labels: the first at the left edge, the last at the right edge, the middle one centred or
-     *  moved just enough to clear a long value beside it. */
+     *  moved just enough to clear a long value beside it; a row's name fitted to the room between them. */
     private static final class Line implements LayoutManager
     {
         @Override
@@ -623,7 +1102,9 @@ public class FightsPanel extends JPanel
         {
             int w = p.getWidth(), h = p.getHeight();
             Component left = p.getComponent(0), mid = p.getComponent(1), right = p.getComponent(2);
-            int l = left.getPreferredSize().width, m = mid.getPreferredSize().width, r = right.getPreferredSize().width;
+            int l = left.getPreferredSize().width, r = right.getPreferredSize().width;
+            if (mid instanceof RowName) ((RowName) mid).fit(w - l - r - 2 * GAP);
+            int m = mid.getPreferredSize().width;
             left.setBounds(0, 0, l, h);
             right.setBounds(w - r, 0, r, h);
             mid.setBounds(Math.max(l + GAP, Math.min((w - m) / 2, w - r - GAP - m)), 0, m, h);
@@ -688,21 +1169,53 @@ public class FightsPanel extends JPanel
     static Color[] tones(int i, String mine, String theirs)
     {
         if (i == 0) return offPray(mine, theirs);
+        if (i == 9) return specialsTones(mine, theirs);
         double a = score(i, mine), b = score(i, theirs);
         if (BETTER[i] == 0 || Double.isNaN(a) || Double.isNaN(b) || a == b) return new Color[2];
-        return (a > b) == (BETTER[i] > 0) ? new Color[]{Ui.GREEN, WORSE} : new Color[]{WORSE, Ui.GREEN};
+        return (a > b) == (BETTER[i] > 0) ? new Color[]{PerfLook.better(), PerfLook.worse()}
+            : new Color[]{PerfLook.worse(), PerfLook.better()};
     }
 
-    /** Off-pray's two colours from each side's hits and its % as shown: green for the side ahead on at least one and
-     *  behind on neither, red for the other; {@link #MIXED} on both otherwise; none when either cannot be read. */
+    /** Off-pray's two colours from each side's hits and its % as shown: the better colour for the side ahead on at
+     *  least one and behind on neither, the worse for the other; the mixed one on both otherwise; none when either cannot
+     *  be read. */
     private static Color[] offPray(String mine, String theirs)
     {
         int[] a = hits(mine), b = hits(theirs);
         if (a == null || b == null) return new Color[2];
         int h = Integer.compare(a[0], b[0]), p = Integer.compare(percent(a), percent(b));
-        if (h >= 0 && p >= 0 && h + p > 0) return new Color[]{Ui.GREEN, WORSE};
-        if (h <= 0 && p <= 0 && h + p < 0) return new Color[]{WORSE, Ui.GREEN};
-        return new Color[]{MIXED, MIXED};
+        if (h >= 0 && p >= 0 && h + p > 0) return new Color[]{PerfLook.better(), PerfLook.worse()};
+        if (h <= 0 && p <= 0 && h + p < 0) return new Color[]{PerfLook.worse(), PerfLook.better()};
+        return new Color[]{PerfLook.mixed(), PerfLook.mixed()};
+    }
+
+    /** Special Attacks' two colours over three parts, the share off prayer (higher better), lost (lower better) and the
+     *  share on robes (higher better): the better colour for the side ahead on more parts and the worse for the other,
+     *  the mixed one on both when even; none when either side made no specials or cannot be read. */
+    private static Color[] specialsTones(String mine, String theirs)
+    {
+        long[] a = specialsParts(mine), b = specialsParts(theirs);
+        if (a == null || b == null || a[1] == 0 || b[1] == 0) return new Color[2];
+        long w = Long.signum(a[0] * b[1] - b[0] * a[1]) + Long.signum(b[2] - a[2]) + Long.signum(a[3] * b[1] - b[3] * a[1]);
+        return w > 0 ? new Color[]{PerfLook.better(), PerfLook.worse()} : w < 0 ? new Color[]{PerfLook.worse(),
+            PerfLook.better()} : new Color[]{PerfLook.mixed(), PerfLook.mixed()};
+    }
+
+    /** A special attacks value, "off/total/lost/robes", as its four whole numbers; null when it does not read. */
+    static long[] specialsParts(String raw)
+    {
+        String[] p = FightMerge.number(raw) ? raw.split("/", -1) : new String[0];
+        if (p.length != 4) return null;
+        long[] v = new long[4];
+        try
+        {
+            for (int i = 0; i < 4; i++) v[i] = Long.parseLong(p[i]);
+        }
+        catch (NumberFormatException e)
+        {
+            return null;
+        }
+        return v;
     }
 
     /** An off-pray value, "hits/attacks", as its two whole numbers; null when it does not read. */
@@ -758,13 +1271,19 @@ public class FightsPanel extends JPanel
     }
 
     /** A stored value as shown: off-pray with its % ("0/0" with no attacks), magic hits with their luck, KO chances and
-     *  ghost barrages with their total. */
+     *  ghost barrages with their total, special attacks as "off/total (-lost)(robes/total)" ("0/0" with none). */
     static String shown(int i, String raw)
     {
         if (i == 0)
         {
             int[] v = hits(raw);
             return v == null || v[1] == 0 ? raw : raw + " (" + percent(v) + "%)";
+        }
+        if (i == 9)
+        {
+            long[] v = specialsParts(raw);
+            return v == null ? raw : v[1] == 0 ? "0/0"
+                : v[0] + "/" + v[1] + " (" + (v[2] > 0 ? "-" + v[2] : "0") + ")(" + v[3] + "/" + v[1] + ")";
         }
         String[] p = raw.split("/");
         try
