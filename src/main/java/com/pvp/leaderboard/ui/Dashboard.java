@@ -8,14 +8,11 @@ import com.pvp.leaderboard.config.*;
 import com.pvp.leaderboard.lobby.*;
 import com.pvp.leaderboard.service.*;
 import com.pvp.leaderboard.tournament.*;
-import com.pvp.leaderboard.util.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.util.*;
-import java.util.concurrent.*;
 import java.util.function.*;
 import javax.swing.*;
-import javax.swing.border.*;
 import net.runelite.client.ui.*;
 import net.runelite.client.util.*;
 import javax.swing.Timer;
@@ -138,13 +135,12 @@ public class Dashboard extends PluginPanel
         viewCards = new CardLayout();
         viewBox = left(new JPanel(viewCards)
         {
-            @Override
             public Dimension getPreferredSize()
             {
-                for (Component card : getComponents())
+                for (var card : getComponents())
                 {
                     if (!card.isVisible()) continue;
-                    Dimension d = card.getPreferredSize();
+                    var d = card.getPreferredSize();
                     Insets in = getInsets();
                     return new Dimension(d.width + in.left + in.right, d.height + in.top + in.bottom);
                 }
@@ -181,9 +177,8 @@ public class Dashboard extends PluginPanel
         historyBtn = colBtn("Popout Match History", e -> {
             JDialog d = dialog(this, "Match History", 800, 500);
             var dialogPanel = new HistoryPanel();
-            if (allMatches != null) {
+            if (allMatches != null)
                 dialogPanel.setMatches(allMatches);
-            }
             d.add(dialogPanel);
             d.setVisible(true);
         }, 12);
@@ -280,7 +275,7 @@ public class Dashboard extends PluginPanel
      *  instead of being clipped off-screen. */
     private static JScrollPane altPane(JComponent view, String title)
     {
-        JScrollPane pane = left(new JScrollPane(view));
+        var pane = left(new JScrollPane(view));
         pane.setBorder(createTitledBorder(title));
         pane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         pane.setVisible(false);
@@ -364,7 +359,7 @@ public class Dashboard extends PluginPanel
             setActiveNav(tabSearchHelp);
         });
         help.add(tabSearchHelp);
-        for (JPanel row : new JPanel[]{ranks, site, help})
+        for (var row : new JPanel[]{ranks, site, help})
         {
             faqBox.add(vgap(4));
             faqBox.add(left(row));
@@ -477,7 +472,6 @@ public class Dashboard extends PluginPanel
     }
 
     /** RuneLite opened the side panel on this plugin. */
-    @Override
     public void onActivate()
     {
         onScreen = true;
@@ -485,7 +479,6 @@ public class Dashboard extends PluginPanel
     }
 
     /** RuneLite closed the side panel, or showed another plugin's. */
-    @Override
     public void onDeactivate()
     {
         onScreen = false;
@@ -498,10 +491,8 @@ public class Dashboard extends PluginPanel
      *  accent always tracks whatever the user clicked last. */
     private void setActiveNav(JButton active)
     {
-        for (JButton b : new JButton[]{tabLookupBtn, tabTourneys, tabPerf, tierToggle, topToggle, tabSearchHelp})
-        {
+        for (var b : new JButton[]{tabLookupBtn, tabTourneys, tabPerf, tierToggle, topToggle, tabSearchHelp})
             styleTab(b, active == b);
-        }
     }
 
     /** Switch the visible top-level card and move the active underline to the
@@ -559,9 +550,7 @@ public class Dashboard extends PluginPanel
             tabTourneys.setText("Events");
         }
         else if (tourneyStub.getParent() != viewBox)
-        {
             viewBox.add(tourneyStub, CARD_TOURNEY);
-        }
         tabTourneys.setToolTipText(on ? null : OFF_TOOLTIP);
         tabTourneys.setEnabled(on);
         // Never leave the user on a card that just went away; otherwise re-show
@@ -716,9 +705,7 @@ public class Dashboard extends PluginPanel
     public void syncLogins()
     {
         if (tourneyPanel != null)
-        {
             tourneyPanel.refreshLogin();
-        }
     }
 
     /** A login: the open Events tab asks for its events at once. */
@@ -735,9 +722,8 @@ public class Dashboard extends PluginPanel
     public void loadIfIdle(String playerId)
     {
         // If user is already viewing someone (searched for a player), don't overwrite
-        if (lookupId != null && !lookupId.isEmpty()) {
+        if (lookupId != null && !lookupId.isEmpty())
             return;
-        }
 
         // No one currently viewed - load the requested player (usually self)
         loadMatches(playerId);
@@ -763,13 +749,9 @@ public class Dashboard extends PluginPanel
             loadMatches(playerId);
         };
         if (isEventDispatchThread())
-        {
             open.run();
-        }
         else
-        {
             invokeLater(open);
-        }
     }
 
     /**
@@ -777,7 +759,7 @@ public class Dashboard extends PluginPanel
      */
     public void loadMatches(String playerId)
     {
-        final int gen = ++loadGen;
+        int gen = ++loadGen;
         lookupId = normalizeId(playerId);
 
         Runnable uiReset = () -> {
@@ -789,11 +771,10 @@ public class Dashboard extends PluginPanel
             advancedToggle.setVisible(false);
             resetUi();
         };
-        if (isEventDispatchThread()) {
+        if (isEventDispatchThread())
             uiReset.run();
-        } else {
+        else
             invokeLater(uiReset);
-        }
 
         try {
             String normalizedId = lookupId;
@@ -805,11 +786,9 @@ public class Dashboard extends PluginPanel
             String sha = isSelf ? pvpApi.getSelfSha() : null;
             pvpApi.getMatches(sha, normalizedId, null, PAGE_SIZE, false).thenAccept(jsonResponse -> {
                 if (gen != loadGen || jsonResponse == null)
-                {
                     return;
-                }
 
-                JsonArray matches = optArray(jsonResponse, "matches");
+                var matches = optArray(jsonResponse, "matches");
 
                 invokeLater(() -> {
                     if (gen != loadGen) return;
@@ -844,9 +823,7 @@ public class Dashboard extends PluginPanel
         try {
             pvpApi.getProfile(playerId, false).thenAccept(stats -> {
                 if (gen != loadGen || stats == null)
-                {
                     return;
-                }
                 invokeLater(() -> {
                     if (gen != loadGen) return;
                     updateBars(stats, gen);
@@ -862,7 +839,7 @@ public class Dashboard extends PluginPanel
 
     private void seedStreaks(JsonArray matches)
     {
-        WinStreakTracker tracker = winStreakTracker;
+        var tracker = winStreakTracker;
         if (tracker == null) return;
         tracker.seedHistory(matches);
         refreshLines();
@@ -870,7 +847,7 @@ public class Dashboard extends PluginPanel
 
     private void syncStreaks(String playerId)
     {
-        WinStreakTracker tracker = winStreakTracker;
+        var tracker = winStreakTracker;
         if (tracker == null) return;
         tracker.observeProfile(pvpApi.peekProfile(playerId));
         refreshLines();
@@ -878,7 +855,7 @@ public class Dashboard extends PluginPanel
 
     private void refreshLines()
     {
-        for (StreakBucket b : StreakBucket.values()) refreshLine(b.bucketKey);
+        for (var b : StreakBucket.values()) refreshLine(b.bucketKey);
     }
 
     /** The local player's own profile was refreshed after a fight: redraws the rating rows from the cached profile while it is shown. */
@@ -889,8 +866,8 @@ public class Dashboard extends PluginPanel
         invokeLater(() ->
         {
             if (!isShowingSelf() || !normalized.equalsIgnoreCase(lookupId)) return;
-            UserStats cached = pvpApi.peekProfile(playerName);
-            JsonObject stats = cached == null ? null : cached.getStats();
+            var cached = pvpApi.peekProfile(playerName);
+            var stats = cached == null ? null : cached.getStats();
             if (stats == null) return;
             String name = optString(stats, "player_name", playerName);
             applyAll(stats, name, loadGen);
@@ -899,8 +876,8 @@ public class Dashboard extends PluginPanel
 
     public void refreshLine(String bucketKey)
     {
-        WinStreakTracker tracker = winStreakTracker;
-        StreakBucket bucket = StreakBucket.forKey(bucketKey);
+        var tracker = winStreakTracker;
+        var bucket = StreakBucket.forKey(bucketKey);
         if (tracker == null || bucket == null || !isShowingSelf() || !tracker.isKnown()) return;
         String key = bucket.bucketKey;
         rankProgress.updateStreak(key, tracker.current(key), tracker.plus(key), tracker.longest(key));
@@ -922,11 +899,9 @@ public class Dashboard extends PluginPanel
     {
         String playerName = optString(stats, "player_name", optString(stats, "player_id", null));
         if (playerName != null)
-        {
             applyAll(stats, playerName, gen);
-        }
 
-        JsonObject cumulative = optObject(stats, "cumulative_stats");
+        var cumulative = optObject(stats, "cumulative_stats");
         if (cumulative != null) perfStats.setTotals(cumulative);
         perfStats.setOppRanks(stats);
     }
@@ -937,7 +912,7 @@ public class Dashboard extends PluginPanel
     {
         for (String b : RankProgress.BUCKET_KEYS)
         {
-            JsonObject bucket = optObject(optObject(stats, "buckets"), b);
+            var bucket = optObject(optObject(stats, "buckets"), b);
             rankProgress.updateBucket(b, optObject(bucket, "v3"), optInt(bucket, "streak", 0), optInt(bucket, "best_streak", 0));
         }
     }
@@ -957,29 +932,22 @@ public class Dashboard extends PluginPanel
             var sp = (JScrollPane) c;
             sp.setWheelScrollingEnabled(false);
             sp.addMouseWheelListener(e -> {
-                JScrollBar vbar = sp.getVerticalScrollBar();
+                var vbar = sp.getVerticalScrollBar();
                 int turn = e.getWheelRotation();
                 if (!vbar.isVisible() || turn < 0 && vbar.getValue() <= vbar.getMinimum()
                     || turn > 0 && vbar.getValue() >= vbar.getMaximum() - vbar.getVisibleAmount())
-                {
-                    sp.getParent().dispatchEvent(convertMouseEvent(sp, e, sp.getParent()));
-                }
+                        sp.getParent().dispatchEvent(convertMouseEvent(sp, e, sp.getParent()));
                 else
-                {
                     vbar.setValue(vbar.getValue() + e.getUnitsToScroll() * vbar.getUnitIncrement());
-                }
             });
         }
         if (c instanceof Container)
         {
             var container = (Container) c;
-            for (Component child : container.getComponents())
-            {
+            for (var child : container.getComponents())
                 wire(child);
-            }
             container.addContainerListener(new ContainerAdapter()
             {
-                @Override
                 public void componentAdded(ContainerEvent e)
                 {
                     wire(e.getChild());

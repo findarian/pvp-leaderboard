@@ -53,11 +53,10 @@ public final class GearTracker implements TournamentEventListener
 
     // ---------------------------------------------------------------- listener (EDT)
 
-    @Override
     public void onTournamentList(List<Tourney> tournaments)
     {
         if (tournaments == null) return;
-        for (Tourney t : tournaments)
+        for (var t : tournaments)
         {
             if (t == null) continue;
             Entry e = entries.get(t.tournamentId);
@@ -72,7 +71,6 @@ public final class GearTracker implements TournamentEventListener
         publish();
     }
 
-    @Override
     public void onRegistered(Tourney tournament, String regStatus)
     {
         if (tournament == null) return;
@@ -81,7 +79,6 @@ public final class GearTracker implements TournamentEventListener
         publish();
     }
 
-    @Override
     public void onWithdrawn(String tournamentId)
     {
         Entry e = tournamentId == null ? null : entries.get(tournamentId);
@@ -89,13 +86,12 @@ public final class GearTracker implements TournamentEventListener
         publish();
     }
 
-    @Override
     public void onTournamentState(List<Tourney> registrations, LiveTourney active)
     {
         Set<String> mine = new HashSet<>();
         if (registrations != null)
         {
-            for (Tourney r : registrations)
+            for (var r : registrations)
             {
                 if (r == null) continue;
                 if (r.gearSet != null) learn(r);
@@ -129,7 +125,6 @@ public final class GearTracker implements TournamentEventListener
         publish();
     }
 
-    @Override
     public void onStandings(TourneyBoard standings)
     {
         if (standings == null) return;
@@ -141,7 +136,6 @@ public final class GearTracker implements TournamentEventListener
         }
     }
 
-    @Override
     public void onMatchAssigned(MatchSeries series)
     {
         if (series == null) return;
@@ -152,7 +146,6 @@ public final class GearTracker implements TournamentEventListener
         publish();
     }
 
-    @Override
     public void onGearCheck(String tournamentId, int round, long untilEpochS)
     {
         if (tournamentId == null || tournamentId.isEmpty()) return;
@@ -168,19 +161,16 @@ public final class GearTracker implements TournamentEventListener
         publish();
     }
 
-    @Override
     public void onRemoved(String tournamentId, String status, String reason, int round)
     {
         forget(tournamentId);
     }
 
-    @Override
     public void onCancelled(String tournamentId, String reason)
     {
         forget(tournamentId);
     }
 
-    @Override
     public void onFinished(String tournamentId, JsonObject winners, List<StandingsRow> standings)
     {
         forget(tournamentId);
@@ -209,9 +199,9 @@ public final class GearTracker implements TournamentEventListener
             if (e.set == null || !e.registered) continue;
             if (best == null || better(e, best)) best = e;
         }
-        GearEvent next = best == null ? null : new GearEvent(best.id, best.set, isArena(best.location), best.running, best.checkUntil,
+        var next = best == null ? null : new GearEvent(best.id, best.set, isArena(best.location), best.running, best.checkUntil,
             best.checkRound);
-        GearEvent now = current;
+        var now = current;
         if (next == null ? now != null : !next.sameAs(now)) current = next;
     }
 

@@ -10,6 +10,7 @@ import java.util.List;
 import static com.pvp.leaderboard.ui.Ui.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
 import static javax.swing.SwingUtilities.*;
+import static java.util.Collections.*;
 
 public class PerfStats extends JPanel
 {
@@ -54,9 +55,7 @@ public class PerfStats extends JPanel
         var table = new JTable(rankModel);
         table.setEnabled(false);
         for (int i = 0; i < 4; i++)
-        {
             table.getColumnModel().getColumn(i).setPreferredWidth(i == 0 ? 90 : 45);
-        }
         table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
 
         // The wrapper's size wins; the scroll pane fills it.
@@ -94,7 +93,7 @@ public class PerfStats extends JPanel
         if (totalStats == null) return out;
         for (String bucket : totalStats.keySet())
         {
-            JsonObject b = optObject(totalStats, bucket);
+            var b = optObject(totalStats, bucket);
             if (b != null)
             {
                 out.put(bucket.toLowerCase(), new int[]{optInt(b, "wins", 0),
@@ -125,7 +124,7 @@ public class PerfStats extends JPanel
         }
         else if (oppRankStats != null)
         {
-            for (int[] v : oppRankStats.getOrDefault(currentBucket, Collections.emptyMap()).values())
+            for (int[] v : oppRankStats.getOrDefault(currentBucket, emptyMap()).values())
             {
                 kills += v[0];
                 deaths += v[1];
@@ -148,9 +147,9 @@ public class PerfStats extends JPanel
         {
             String bucket = bucketKey(label);
             Map<String, int[]> rows = new HashMap<>();
-            for (JsonElement e : optArray(RankUtils.card(profile, bucket), "opp"))
+            for (var e : optArray(RankUtils.card(profile, bucket), "opp"))
             {
-                JsonObject o = e.isJsonObject() ? e.getAsJsonObject() : null;
+                var o = e.isJsonObject() ? e.getAsJsonObject() : null;
                 String division = RankUtils.division(o);
                 int kills = optInt(o, "kills", 0);
                 int deaths = optInt(o, "deaths", 0);
@@ -167,10 +166,10 @@ public class PerfStats extends JPanel
         invokeLater(() ->
         {
             rankModel.setRowCount(0);
-            Map<String, int[]> stats = oppRankStats == null ? Collections.emptyMap()
-                : oppRankStats.getOrDefault(currentBucket, Collections.emptyMap());
+            Map<String, int[]> stats = oppRankStats == null ? emptyMap()
+                : oppRankStats.getOrDefault(currentBucket, emptyMap());
             List<String> keys = new ArrayList<>(stats.keySet());
-            List<String> order = Arrays.asList(RankUtils.SLOTS);
+            var order = Arrays.asList(RankUtils.SLOTS);
             keys.sort(Comparator.comparingInt(k -> -order.indexOf(k)));
             for (String key : keys)
             {

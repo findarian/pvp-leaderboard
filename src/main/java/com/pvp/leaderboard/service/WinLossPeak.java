@@ -22,12 +22,12 @@ public final class WinLossPeak
 	{
 		if (profile == null) return EMPTY;
 		Map<String, int[]> records = new HashMap<>();
-		JsonObject cum = optObject(profile, "cumulative_stats");
+		var cum = optObject(profile, "cumulative_stats");
 		if (cum != null)
 		{
-			for (Map.Entry<String, JsonElement> e : cum.entrySet())
+			for (var e : cum.entrySet())
 			{
-				JsonObject b = optObject(cum, e.getKey());
+				var b = optObject(cum, e.getKey());
 				if (b == null) continue;
 				records.put(e.getKey(), new int[]{
 					Math.max(0, optInt(b, "wins", 0)),
@@ -35,7 +35,7 @@ public final class WinLossPeak
 			}
 		}
 		Map<String, String> peaks = new HashMap<>();
-		JsonObject buckets = optObject(profile, "buckets");
+		var buckets = optObject(profile, "buckets");
 		for (String b : buckets == null ? Collections.<String>emptySet() : buckets.keySet())
 		{
 			String peak = RankUtils.division(optObject(RankUtils.card(profile, b), "peak"));

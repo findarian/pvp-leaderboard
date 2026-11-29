@@ -10,6 +10,7 @@ import javax.inject.*;
 import javax.swing.*;
 import net.runelite.api.Client;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.util.Collections.*;
 
 @Singleton
 public class TourneySvc
@@ -22,8 +23,8 @@ public class TourneySvc
     /** The tournament whose standings the sub-tab is watching (re-subscribed on reconnect). */
     private volatile String subscribedTo;
     /** Its rows and tier labels from the last full frame and the deltas on it, and their {@code seq} (-1: none). */
-    private List<StandingsRow> rows = Collections.emptyList();
-    private List<String> labels = Collections.emptyList();
+    private List<StandingsRow> rows = emptyList();
+    private List<String> labels = emptyList();
     private long seq = -1;
     /** A re-subscribe was sent since the last full frame. */
     private boolean resent;
@@ -196,7 +197,7 @@ public class TourneySvc
 
     public void register(String tournamentId, String region)
     {
-        JsonObject d = withId(tournamentId);
+        var d = withId(tournamentId);
         if (!blank(region)) d.addProperty("region", region);
         d.add("caps", caps());
         socket.send("tournament/register", d);
@@ -225,7 +226,7 @@ public class TourneySvc
 
     private void sendSubscribe(String tournamentId)
     {
-        JsonObject d = withId(tournamentId);
+        var d = withId(tournamentId);
         d.addProperty("deltas", 1);
         socket.send("tournament/subscribe", caps(d, "tfs1", "tfs2"));
     }
@@ -238,7 +239,7 @@ public class TourneySvc
 
     private static JsonObject inSeries(String tournamentId, String seriesId)
     {
-        JsonObject d = withId(tournamentId);
+        var d = withId(tournamentId);
         d.addProperty("series_id", seriesId);
         return d;
     }
@@ -261,7 +262,7 @@ public class TourneySvc
     /** {@code tournament/world}: the world the player is in while the series is open. */
     public void world(String tournamentId, String seriesId, int world)
     {
-        JsonObject d = inSeries(tournamentId, seriesId);
+        var d = inSeries(tournamentId, seriesId);
         d.addProperty("world", world);
         socket.send("tournament/world", d);
     }
@@ -273,14 +274,14 @@ public class TourneySvc
         d.addProperty("missing", diff.missing.size());
         d.addProperty("extra", diff.extra.size());
         d.addProperty("spellbook_ok", diff.spellbookOk);
-        JsonArray triples = diff.wireDiff();
+        var triples = diff.wireDiff();
         if (triples.size() > 0) d.add("diff", triples);
     }
 
     public void gearStatus(String tournamentId, String digest, GearDiff diff, String source, boolean ok)
     {
         if (blank(tournamentId) || blank(digest) || diff == null) return;
-        JsonObject d = withId(tournamentId);
+        var d = withId(tournamentId);
         d.addProperty("digest", digest);
         putVerdict(d, diff, ok);
         d.addProperty("source", blank(source) ? GearKit.SOURCE_CONTAINERS : source);
@@ -309,8 +310,8 @@ public class TourneySvc
     private void handleRegistered(JsonObject d)
     {
         // the meeting rides beside the event on this push
-        JsonObject o = optObject(d, "tournament");
-        JsonObject meeting = optObject(d, "meeting");
+        var o = optObject(d, "tournament");
+        var meeting = optObject(d, "meeting");
         if (o != null && meeting != null && Tourney.meetingWorld(o) == null) o.add("meeting", meeting);
         // a late join or a re-entry names the round it plays from
         String join = optBool(d, "late", false) ? "late" : optBool(d, "reentry", false) ? "reenter" : null;
@@ -336,18 +337,18 @@ public class TourneySvc
     private void handleState(JsonObject d)
     {
         clock(d);
-        List<Tourney> regs = Tourney.listOf(optArray(d, "registrations"));
-        JsonObject a = optObject(d, "active");
-        LiveTourney active = LiveTourney.fromJson(a);
+        var regs = Tourney.listOf(optArray(d, "registrations"));
+        var a = optObject(d, "active");
+        var active = LiveTourney.fromJson(a);
         if (active != null && active.isRunning()) tfs.opening(active.tournamentId);
         fire(l -> l.onTournamentState(regs, active));
-        JsonObject end = optObject(a, "round_end");
+        var end = optObject(a, "round_end");
         if (active != null && end != null) roundEnd(active.tournamentId, end);
     }
 
     private void handleStandings(JsonObject d)
     {
-        TourneyBoard s = TourneyBoard.fromJson(d);
+        var s = TourneyBoard.fromJson(d);
         if (s == null) return;
         synchronized (this)
         {
@@ -398,9 +399,9 @@ public class TourneySvc
     {
         if (changed.isEmpty() && removed.size() == 0) return rows;
         Map<String, StandingsRow> byKey = new LinkedHashMap<>();
-        for (StandingsRow r : rows) byKey.put(r.k, r);
-        for (StandingsRow r : changed) byKey.put(r.k, r);
-        for (JsonElement e : removed) byKey.remove(str(e));
+        for (var r : rows) byKey.put(r.k, r);
+        for (var r : changed) byKey.put(r.k, r);
+        for (var e : removed) byKey.remove(str(e));
         List<StandingsRow> out = new ArrayList<>(byKey.values());
         out.sort(Comparator.comparingInt(r -> r.rank));
         return out;
@@ -409,7 +410,7 @@ public class TourneySvc
     private void handleMatchAssigned(JsonObject d)
     {
         String tid = tid(d);
-        MatchSeries s = MatchSeries.fromJson(d, tid, optLong(d, "deadline_at", 0L));
+        var s = MatchSeries.fromJson(d, tid, optLong(d, "deadline_at", 0L));
         if (s == null || tid.isEmpty())
         {
             return;
@@ -423,8 +424,8 @@ public class TourneySvc
         String name = optString(d, "opponent_name");
         if (name.isEmpty()) return;
         String tid = tid(d);
-        List<String> listed = MatchSeries.namesOf(d, "opponent_names");
-        List<String> names = listed.isEmpty() ? Collections.singletonList(name) : listed;
+        var listed = MatchSeries.namesOf(d, "opponent_names");
+        var names = listed.isEmpty() ? singletonList(name) : listed;
         fire(l -> l.onOpponentHighlight(tid, name, names));
     }
 
@@ -479,8 +480,8 @@ public class TourneySvc
     private void handleFinished(JsonObject d)
     {
         String tid = tid(d);
-        JsonObject winners = optObject(d, "winners");
-        List<StandingsRow> rows = StandingsRow.fromArray(optArray(d, "standings"), StandingsRow.tierLabels(d));
+        var winners = optObject(d, "winners");
+        var rows = StandingsRow.fromArray(optArray(d, "standings"), StandingsRow.tierLabels(d));
         fire(l -> l.onFinished(tid, winners, rows));
     }
 
@@ -553,7 +554,7 @@ public class TourneySvc
     {
         SwingUtilities.invokeLater(() ->
         {
-            for (TournamentEventListener l : listeners)
+            for (var l : listeners)
             {
                 try
                 {

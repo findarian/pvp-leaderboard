@@ -106,14 +106,11 @@ public final class PluginDisableWarningOverlay extends Popup
         }
     }
 
-    @Override
     Dimension draw(Graphics2D g)
     {
         long start = shownSince;
         if (start == 0L)
-        {
             return null;
-        }
         if (busy.getAsBoolean())
         {
             shownSince = -1L;
@@ -139,7 +136,6 @@ public final class PluginDisableWarningOverlay extends Popup
     }
 
     /** The title, the warning's lines and OK at the bottom right, as the tournament box draws its own. */
-    @Override
     void paintBody(Graphics2D g, int x, int y, String text)
     {
         g.setRenderingHint(KEY_ANTIALIASING, VALUE_ANTIALIAS_ON);
@@ -157,7 +153,6 @@ public final class PluginDisableWarningOverlay extends Popup
      *  through unchanged ({@link MouseAdapter} returns it). */
     public final MouseAdapter mouse = new MouseAdapter()
     {
-        @Override
         public MouseEvent mousePressed(MouseEvent e)
         {
             Rectangle r;

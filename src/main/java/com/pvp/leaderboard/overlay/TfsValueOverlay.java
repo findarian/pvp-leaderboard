@@ -25,19 +25,17 @@ public class TfsValueOverlay extends OverlayPanel
     }
 
     /** Snaps into a corner only while it has no spot of its own, so a dropped box stays where it was dropped. */
-    @Override
     public boolean isSnappable()
     {
         return getPreferredLocation() == null;
     }
 
-    @Override
     public Dimension render(Graphics2D g)
     {
         String[] l = config.showTfsGpBox() ? svc.tfs.figures() : null;
         if (l == null) return null;
         for (String s : l) panelComponent.getChildren().add(LineComponent.builder().left(s).leftColor(s.contains(": -") ? TourneyPopup.RED_FG : Color.WHITE).build());
-        Dimension d = super.render(g);
+        var d = super.render(g);
         if (d != null && svc.tfs.blink())
         {
             g.setColor(Color.YELLOW);

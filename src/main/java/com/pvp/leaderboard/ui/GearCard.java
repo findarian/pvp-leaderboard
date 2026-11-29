@@ -28,7 +28,6 @@ public class GearCard extends CapPanel
     /** The "Missing items" key: a small red box. */
     private static final Icon KEY = new Icon()
     {
-        @Override
         public void paintIcon(Component c, Graphics g, int x, int y)
         {
             g.setColor(RED);
@@ -36,13 +35,11 @@ public class GearCard extends CapPanel
             g.drawRect(x + 1, y + 2, 8, 8);
         }
 
-        @Override
         public int getIconWidth()
         {
             return 14;
         }
 
-        @Override
         public int getIconHeight()
         {
             return 12;
@@ -124,9 +121,7 @@ public class GearCard extends CapPanel
             .append('|').append(v.verifiedOk()).append('|').append(v.kit == null);
         GearDiff d = v.diff;
         if (d != null)
-        {
             sb.append('|').append(d.buildOk).append(d.spellbookOk).append(d.missing).append(d.extra);
-        }
         return sb.toString();
     }
 
@@ -181,13 +176,13 @@ public class GearCard extends CapPanel
         for (String slot : DOLL)
         {
             GearItem item = null;
-            for (GearItem i : set.items) if (slot != null && slot.equals(i.slot)) item = i;
+            for (var i : set.items) if (slot != null && slot.equals(i.slot)) item = i;
             grid.add(slot == null ? new JLabel() : slot("gear-card-worn-" + slot, item, 0, 1, d));
         }
         var wrap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
         wrap.setOpaque(false);
         wrap.add(grid);
-        Dimension size = new Dimension(INV_W, grid.getPreferredSize().height);
+        var size = new Dimension(INV_W, grid.getPreferredSize().height);
         wrap.setPreferredSize(size);
         wrap.setMaximumSize(size);
         return left(wrap);
@@ -195,12 +190,12 @@ public class GearCard extends CapPanel
 
     private JComponent inventory(GearSet set, GearDiff d)
     {
-        GearItem[] at = new GearItem[GearItem.INVENTORY_SLOTS];
+        var at = new GearItem[GearItem.INVENTORY_SLOTS];
         int[] k = new int[at.length];
         int[] n = new int[at.length];
-        for (Map.Entry<GearItem, List<Integer>> e : slots(set).entrySet())
+        for (var e : slots(set).entrySet())
         {
-            List<Integer> s = e.getValue();
+            var s = e.getValue();
             for (int i = 0; i < s.size(); i++)
             {
                 at[s.get(i)] = e.getKey();
@@ -219,7 +214,7 @@ public class GearCard extends CapPanel
     {
         Set<Integer> used = new HashSet<>();
         boolean own = true;
-        for (GearItem i : set.items)
+        for (var i : set.items)
         {
             if (i.isWorn()) continue;
             if (i.inv.isEmpty()) own = false;
@@ -227,7 +222,7 @@ public class GearCard extends CapPanel
         }
         Map<GearItem, List<Integer>> out = new LinkedHashMap<>();
         int next = 0;
-        for (GearItem i : set.items)
+        for (var i : set.items)
         {
             if (i.isWorn()) continue;
             List<Integer> s = own ? i.inv : new ArrayList<>();
@@ -248,8 +243,8 @@ public class GearCard extends CapPanel
         int need = item.qty;
         if (d != null)
         {
-            for (GearDiff.Row r : d.missing) if (r.itemId == item.id) have = r.have;
-            for (GearDiff.Row r : d.extra) if (r.need > 0 && r.itemId == item.id) have = r.have;
+            for (var r : d.missing) if (r.itemId == item.id) have = r.have;
+            for (var r : d.extra) if (r.need > 0 && r.itemId == item.id) have = r.have;
         }
         l.setToolTipText(d == null ? item.name : item.name + " " + have + " / " + need);
         int missing = need - have;
@@ -266,7 +261,7 @@ public class GearCard extends CapPanel
     private JComponent extras(List<GearDiff.Row> rows)
     {
         JPanel grid = grid("gear-card-extra", 0, 4);
-        for (GearDiff.Row r : rows)
+        for (var r : rows)
         {
             int n = r.need == 0 ? r.have : r.overBy();
             JLabel l = box("gear-card-extra-" + r.itemId);
@@ -307,7 +302,7 @@ public class GearCard extends CapPanel
 
     private void finish()
     {
-        GearReporter.View v = current;
+        var v = current;
         if (!v.event.arena && v.diff != null && !v.diff.missing.isEmpty())
         {
             var buttons = new JPanel();
@@ -324,7 +319,7 @@ public class GearCard extends CapPanel
 
     private void refreshClock(GearReporter.View v)
     {
-        GearTracker.GearEvent e = v.event;
+        var e = v.event;
         long nowS = v.nowMs / 1000L;
         boolean prep = e.prepOpen(nowS);
         String left = prep ? mmss(e.checkUntilS - nowS) : null;

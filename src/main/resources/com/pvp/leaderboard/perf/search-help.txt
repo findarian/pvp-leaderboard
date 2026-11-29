@@ -1,0 +1,61 @@
+#How to search the Performance tab
+Type in the Search players box on the Performance tab. Capitals do not matter. Separate terms with spaces; a fight must match all of them.
+#Names
+toyco	opponents whose name contains toyco
+name win	searches only names, here names containing win
+Click a fight to show only that player; click again to show all.
+#Results
+win	only wins
+loss	only losses
+doubleko or double ko	only double KOs
+win loss	wins and losses
+#Worlds
+W302	only fights on world 302
+W302 W330	either world
+#Your stats
+Put >, <, >=, <= or = before a number and a short name:
+op Off-pray, ed Expected damage, d Damage, m Magic luck, p Offensive prayer, hp HP healed, rh Hits on robes, ko KO chances, gb Ghost barrages, sa Special Attacks, mmr MMR change
+>100ed	expected damage over 100
+<50d	damage under 50
+>=3ko	3 or more KO chances
+>10%ko	KO chance over 10%
+>5op	more than 5 off-pray hits
+>50%op	off-pray over 50%
+>5/10op	more than 5 off-pray hits and more than 10 attacks
+>+100ed	more than 100 expected damage above your opponent
+>-100ed	less than 100 expected damage below your opponent, or above
+>0.1mmr	gained more than 0.1 MMR
+<0mmr	lost MMR
+#Special attacks
+>2sa	more than 2 specials off-prayer
+>50%sa	over half your specials off-prayer
+>2/3sa	more than 2 specials off-prayer and more than 3 specials
+<-20sa	specials lost more than 20 expected damage into protection prayers
+>1sa4	more than 1 special on robes
+#Every number on a row
+Add the number's place on the row after the short name, counting from the left:
+op: 1 off-pray hits, 2 attacks, 3 %
+ed: 1 expected damage, 2 ghost barrage part, 3 difference from your opponent
+d: 1 damage, 2 difference from your opponent
+m: 1 magic hits, 2 attempts, 3 luck %
+p: 1 attacks with offensive prayer, 2 attacks
+rh: 1 hits on robes, 2 melee and ranged attacks
+ko: 1 KO chances, 2 total KO %
+gb: 1 ghost barrages, 2 their expected damage
+sa: 1 specials off-prayer, 2 specials, 3 lost, 4 specials on robes
+>20ed2	ghost barrage part over 20
+<-50ed3	more than 50 expected damage below your opponent
+>10op2	more than 10 attacks
+#Your opponent's stats
+Put opp in front:
+opp>50%op	your opponent's off-pray over 50%
+opp>100ed	your opponent's expected damage over 100
+#Your opponent's rank
+>steel	Mithril and up
+>=steel1	Steel 1 and up
+<rune	below Rune
+=dragon	any Dragon
+#Mix them
+win W302 >100ed >=rune	wins on world 302 with over 100 expected damage against Rune and up
+>50%op opp<30%op	you over 50% off-pray, your opponent under 30%
+The MMR change on each fight now shows two decimals, as above your head.

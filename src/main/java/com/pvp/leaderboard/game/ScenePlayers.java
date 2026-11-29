@@ -18,7 +18,7 @@ public class ScenePlayers
     {
         Player p = e.getPlayer();
         if (p == null) return;
-        WorldView wv = p.getWorldView();
+        var wv = p.getWorldView();
         if (wv == null || wv.players().byIndex(p.getId()) != p)
         {
             return;
@@ -35,7 +35,7 @@ public class ScenePlayers
     @Subscribe
     public void onGameStateChanged(GameStateChanged e)
     {
-        GameState s = e.getGameState();
+        var s = e.getGameState();
         if (s == GameState.LOGIN_SCREEN || s == GameState.HOPPING) clear();
     }
 
@@ -43,9 +43,9 @@ public class ScenePlayers
     public void seed(Client client)
     {
         clear();
-        WorldView wv = client.getTopLevelWorldView();
+        var wv = client.getTopLevelWorldView();
         if (wv == null) return;
-        for (Player p : wv.players()) add(p);
+        for (var p : wv.players()) add(p);
     }
 
     /** The live set, in arrival order; read it on the client thread. */

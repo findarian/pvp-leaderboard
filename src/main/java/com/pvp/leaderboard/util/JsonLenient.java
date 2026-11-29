@@ -23,7 +23,7 @@ public final class JsonLenient
      *  throws (a string that is not a number). */
     private static <T> T opt(JsonObject o, String key, T def, Function<JsonPrimitive, T> read)
     {
-        JsonElement e = get(o, key);
+        var e = get(o, key);
         if (e == null || !e.isJsonPrimitive()) return def;
         try { return read.apply(e.getAsJsonPrimitive()); } catch (RuntimeException ex) { return def; }
     }
@@ -83,14 +83,14 @@ public final class JsonLenient
     /** The nested object, or {@code null} when absent / not an object. */
     public static JsonObject optObject(JsonObject o, String key)
     {
-        JsonElement e = get(o, key);
+        var e = get(o, key);
         return e != null && e.isJsonObject() ? e.getAsJsonObject() : null;
     }
 
     /** The nested array, or an empty array when absent / not an array. */
     public static JsonArray optArray(JsonObject o, String key)
     {
-        JsonElement e = get(o, key);
+        var e = get(o, key);
         return e != null && e.isJsonArray() ? e.getAsJsonArray() : new JsonArray();
     }
 

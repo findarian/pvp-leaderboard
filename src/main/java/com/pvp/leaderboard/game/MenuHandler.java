@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.game;
 
+import lombok.*;
 import com.pvp.leaderboard.config.*;
 import com.pvp.leaderboard.ui.*;
 import com.pvp.leaderboard.util.*;
@@ -12,6 +13,7 @@ import net.runelite.client.ui.*;
 import net.runelite.client.util.*;
 
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class MenuHandler
 {
     private final PvPLeaderboardConfig config;
@@ -21,14 +23,6 @@ public class MenuHandler
     // Dependencies set after startup via init/update
     private Dashboard dashPanel;
     private NavigationButton navButton;
-
-    @Inject
-    public MenuHandler(PvPLeaderboardConfig config, MenuManager menuManager, ClientToolbar clientToolbar)
-    {
-        this.config = config;
-        this.menuManager = menuManager;
-        this.clientToolbar = clientToolbar;
-    }
 
     public void init(Dashboard dashPanel, NavigationButton navButton)
     {
@@ -41,11 +35,10 @@ public class MenuHandler
     public void refreshMenu()
     {
         try {
-            if (config.enablePvpLookupMenu()) {
+            if (config.enablePvpLookupMenu())
                 menuManager.addPlayerMenuItem("PvP lookup");
-            } else {
+            else
                 menuManager.removePlayerMenuItem("PvP lookup");
-            }
         } catch (Exception ignore) {}
     }
 
@@ -58,20 +51,16 @@ public class MenuHandler
     {
         try
         {
-            if (!config.enablePvpLookupMenu()) {
+            if (!config.enablePvpLookupMenu())
                 return;
-            }
-            if (event.getMenuAction() != MenuAction.RUNELITE_PLAYER) {
+            if (event.getMenuAction() != MenuAction.RUNELITE_PLAYER)
                 return;
-            }
-            if (!"PvP lookup".equals(event.getMenuOption())) {
+            if (!"PvP lookup".equals(event.getMenuOption()))
                 return;
-            }
 
             String target = event.getMenuTarget();
-            if (target == null) {
+            if (target == null)
                 return;
-            }
 
             String cleaned = Text.removeTags(target);
             // Remove trailing (level-xxx)
@@ -85,13 +74,11 @@ public class MenuHandler
             // Open plugin side panel first so the panel exists/visible by the time
             // we ask it to switch tabs. openLookup() handles its own EDT
             // marshalling + forces the Player Lookup tab to the foreground.
-            if (navButton != null) {
+            if (navButton != null)
                 SwingUtilities.invokeLater(() -> clientToolbar.openPanel(navButton));
-            }
 
-            if (dashPanel != null) {
+            if (dashPanel != null)
                 dashPanel.openLookup(playerName);
-            }
         }
         catch (Exception e)
         {

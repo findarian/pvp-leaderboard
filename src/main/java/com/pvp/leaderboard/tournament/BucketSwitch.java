@@ -24,7 +24,6 @@ public final class BucketSwitch implements TournamentEventListener
         this.toTourney = toTourney == null ? () -> {} : toTourney;
     }
 
-    @Override
     public void onMatchAssigned(MatchSeries series)
     {
         if (series == null) return;

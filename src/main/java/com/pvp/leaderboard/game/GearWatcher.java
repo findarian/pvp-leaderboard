@@ -6,7 +6,6 @@ import java.util.function.*;
 import javax.inject.*;
 import net.runelite.api.*;
 import net.runelite.api.events.*;
-import net.runelite.api.gameval.*;
 import net.runelite.client.eventbus.*;
 import net.runelite.api.gameval.InventoryID;
 import static net.runelite.api.gameval.VarbitID.*;
@@ -116,7 +115,7 @@ public class GearWatcher
         if (!runeIds.isEmpty()) return;
         try
         {
-            EnumComposition runes = client.getEnum(POUCH_ENUM);
+            var runes = client.getEnum(POUCH_ENUM);
             int[] ids = runes == null ? null : runes.getIntVals();
             if (ids == null) return;
             Set<Integer> read = new HashSet<>();
@@ -152,7 +151,7 @@ public class GearWatcher
     private List<GearItem> pouchRunes()
     {
         List<GearItem> runes = new ArrayList<>();
-        EnumComposition runeEnum = client.getEnum(POUCH_ENUM);
+        var runeEnum = client.getEnum(POUCH_ENUM);
         if (runeEnum == null) return runes;
         for (int n = 0; n < POUCH_TYPES.length; n++)
         {

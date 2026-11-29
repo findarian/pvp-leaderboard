@@ -71,14 +71,12 @@ public class WinStreakOverlay extends OverlayPanel
 		return alwaysShow || (showInFfa && insideFfaPortal);
 	}
 
-	@Override
 	public Dimension getPreferredSize()
 	{
 		return null;
 	}
 
 	/** Snaps into a corner only while it has no spot of its own, so a dropped box stays where it was dropped. */
-	@Override
 	public boolean isSnappable()
 	{
 		return getPreferredLocation() == null;
@@ -95,7 +93,6 @@ public class WinStreakOverlay extends OverlayPanel
 		panelComponent.getChildren().clear();
 	}
 
-	@Override
 	public Dimension render(Graphics2D graphics)
 	{
 		try
@@ -106,13 +103,13 @@ public class WinStreakOverlay extends OverlayPanel
 				&& nowMs.getAsLong() - fightMonitor.getLastHitMs() > config.killStreakBoxHideAfterMinutes() * 60_000L) return null;
 			String self = localPlayerName();
 			if (self == null) return null;
-			WinLossPeak profile = profileFor(self);
+			var profile = profileFor(self);
 			if (!tracker.isKnown()) return null;
-			List<String> lines = linesFor(resolveBucket(), tracker, profile, config.killStreakBoxShowLongest(),
+			var lines = linesFor(resolveBucket(), tracker, profile, config.killStreakBoxShowLongest(),
 				config.killStreakBoxShowWinLoss(), config.killStreakBoxShowPeak());
 			if (footer.shown(nowMs.getAsLong(), config.alwaysShowPvpLeaderboard())) lines.add(Footer.TEXT);
 			Font font = FontManager.getRunescapeSmallFont();
-			FontMetrics fm = graphics.getFontMetrics(font);
+			var fm = graphics.getFontMetrics(font);
 			int widest = 0;
 			for (String line : lines)
 			{
@@ -137,12 +134,12 @@ public class WinStreakOverlay extends OverlayPanel
 	{
 		if (!config.killStreakBoxAutoSwitch())
 		{
-			StreakBucket pinned = config.killStreakBoxBucket();
+			var pinned = config.killStreakBoxBucket();
 			return pinned == null ? StreakBucket.NH : pinned;
 		}
-		StreakBucket live = StreakBucket.forRank(fightMonitor.getAutoSwitchTarget());
+		var live = StreakBucket.forRank(fightMonitor.getAutoSwitchTarget());
 		if (live != null) return live;
-		StreakBucket persisted = StreakBucket.forRank(config.rankBucket());
+		var persisted = StreakBucket.forRank(config.rankBucket());
 		return persisted == null ? StreakBucket.NH : persisted;
 	}
 
@@ -172,7 +169,7 @@ public class WinStreakOverlay extends OverlayPanel
 		if (now >= nextPeekAtMs)
 		{
 			nextPeekAtMs = now + PEEK_MS;
-			UserStats cached = pvpApi.peekProfile(self);
+			var cached = pvpApi.peekProfile(self);
 			if (cached != null && cached.getTimestamp() != peekedTs)
 			{
 				peekedTs = cached.getTimestamp();

@@ -1,18 +1,18 @@
 package com.pvp.leaderboard.tournament;
 
 import com.google.gson.*;
-import com.pvp.leaderboard.util.*;
 import java.util.*;
 import lombok.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.util.Collections.*;
 
 @AllArgsConstructor
 public final class GearSet
 {
     public static final String VARIANTS_ANY = "any";
     public static final String VARIANTS_EXACT = "exact";
-    public static final List<String> BUILDS = Collections.unmodifiableList(Arrays.asList("main", "zerker", "pure"));
-    static final List<String> SPELLBOOKS = Collections.unmodifiableList(Arrays.asList("standard", "ancient", "lunar", "arceuus"));
+    public static final List<String> BUILDS = unmodifiableList(Arrays.asList("main", "zerker", "pure"));
+    static final List<String> SPELLBOOKS = unmodifiableList(Arrays.asList("standard", "ancient", "lunar", "arceuus"));
 
     public final String setId;
     public final String name;
@@ -32,13 +32,13 @@ public final class GearSet
     public static GearSet fromJson(JsonElement e)
     {
         if (e == null || !e.isJsonObject()) return null;
-        JsonObject o = e.getAsJsonObject();
+        var o = e.getAsJsonObject();
         String setId = optString(o, "set_id").trim();
         String digest = optString(o, "digest").trim();
         String build = optString(o, "build");
         if (setId.isEmpty() || digest.isEmpty() || !BUILDS.contains(build)) return null;
         List<GearItem> items = new ArrayList<>();
-        for (JsonElement item : optArray(o, "items"))
+        for (var item : optArray(o, "items"))
         {
             GearItem parsed = GearItem.fromJson(item);
             if (parsed != null) items.add(parsed);
@@ -64,7 +64,7 @@ public final class GearSet
             VARIANTS_EXACT.equals(variants) ? VARIANTS_EXACT : VARIANTS_ANY,
             digest,
             optString(o, "image_url", null),
-            Collections.unmodifiableList(items));
+            unmodifiableList(items));
     }
 
     public String variantsFor(GearItem item)

@@ -6,10 +6,12 @@ import javax.inject.*;
 import lombok.*;
 import net.runelite.client.config.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static com.pvp.leaderboard.util.NameUtils.*;
 
 /** The fights this computer tracks: each kept in the logged-in character's series of the store, with the ranks read
  *  right after it and what the post-fight lookup's row brings. */
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class FightLog
 {
     /** How far apart, in seconds, a fight and what is read after it may end. */
@@ -18,13 +20,6 @@ public class FightLog
     private final ConfigManager configManager;
     private final FightStore store;
     private String profile;
-
-    @Inject
-    public FightLog(ConfigManager configManager, FightStore store)
-    {
-        this.configManager = configManager;
-        this.store = store;
-    }
 
     /** One fight: its end, opponent, result (win, loss, tie or partial), world (0 when not known) and each side's nine
      *  values; the name played as, the style (a bucket key), both sides' division in the new rating system after it,
@@ -95,13 +90,13 @@ public class FightLog
      *  and within 10 s of it; null for none. */
     private Fight find(String opponent, long end, String as)
     {
-        String key = NameUtils.canonicalKey(opponent), who = NameUtils.canonicalKey(as);
+        String key = canonicalKey(opponent), who = canonicalKey(as);
         Fight best = null;
         for (Fight f : store.local())
         {
             long apart = Math.abs(f.endSec - end);
-            if (apart <= WINDOW && key.equals(NameUtils.canonicalKey(f.opponent))
-                && (who.isEmpty() || f.self.isEmpty() || who.equals(NameUtils.canonicalKey(f.self)))
+            if (apart <= WINDOW && key.equals(canonicalKey(f.opponent))
+                && (who.isEmpty() || f.self.isEmpty() || who.equals(canonicalKey(f.self)))
                 && (best == null || apart < Math.abs(best.endSec - end))) best = f;
         }
         return best;

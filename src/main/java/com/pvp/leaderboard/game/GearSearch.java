@@ -8,7 +8,6 @@ import java.util.function.*;
 import javax.inject.*;
 import net.runelite.api.*;
 import net.runelite.api.events.*;
-import net.runelite.api.gameval.*;
 import net.runelite.api.widgets.*;
 import net.runelite.client.callback.*;
 import net.runelite.client.eventbus.*;
@@ -16,6 +15,7 @@ import net.runelite.client.game.*;
 import net.runelite.client.plugins.bank.*;
 import net.runelite.api.gameval.InterfaceID;
 import static com.pvp.leaderboard.game.ArenaWidgets.*;
+import static java.util.Collections.*;
 
 @Singleton
 public class GearSearch
@@ -63,13 +63,13 @@ public class GearSearch
 
         private static List<Integer> positive(List<Integer> ids)
         {
-            if (ids == null || ids.isEmpty()) return Collections.emptyList();
+            if (ids == null || ids.isEmpty()) return emptyList();
             List<Integer> out = new ArrayList<>();
             for (Integer id : ids)
             {
                 if (id != null && id > 0) out.add(id);
             }
-            return out.isEmpty() ? Collections.<Integer>emptyList() : Collections.unmodifiableList(out);
+            return out.isEmpty() ? Collections.<Integer>emptyList() : unmodifiableList(out);
         }
     }
 
@@ -84,7 +84,7 @@ public class GearSearch
     private volatile Supplier<Collection<Integer>> missing = Collections::emptyList;
     private volatile Highlight highlight;
     @Getter private volatile boolean bankFiltering;
-    private volatile Set<Integer> filterIds = Collections.emptySet();
+    private volatile Set<Integer> filterIds = emptySet();
 
     @Inject
     public GearSearch(Client client, ClientThread clientThread, BankSearch bankSearch, PvPLeaderboardConfig config)
@@ -108,7 +108,7 @@ public class GearSearch
 
     public Highlight highlight()
     {
-        Highlight h = highlight;
+        var h = highlight;
         return h == null || nowMs.getAsLong() >= h.untilMs ? null : h;
     }
 
@@ -136,7 +136,7 @@ public class GearSearch
         highlight = h;
         try
         {
-            ArenaWidgets.KitPanel panel = shownPanel();
+            var panel = shownPanel();
             if (panel != null)
             {
                 if (GearKit.safe(window)) scrollTo(panel, h);
@@ -153,11 +153,11 @@ public class GearSearch
     {
         if (visible(DUEL_ROOT))
         {
-            for (ArenaWidgets.KitPanel p : DUEL_PANELS) if (visible(p.equipment)) return p;
+            for (var p : DUEL_PANELS) if (visible(p.equipment)) return p;
         }
         if (visible(SUPPLIES_ROOT))
         {
-            for (ArenaWidgets.KitPanel p : SUPPLIES_PANELS) if (visible(p.equipment)) return p;
+            for (var p : SUPPLIES_PANELS) if (visible(p.equipment)) return p;
         }
         return null;
     }
@@ -166,7 +166,7 @@ public class GearSearch
     {
         Widget list = client.getWidget(panel.itemsList);
         if (list == null) return;
-        for (Widget row : KitReader.slotsOf(list))
+        for (var row : KitReader.slotsOf(list))
         {
             if (!h.matches(row, base)) continue;
             int y = Math.max(0, row.getRelativeY() - SCROLL_MARGIN);
@@ -201,7 +201,7 @@ public class GearSearch
         {
             if (id == null || id <= 0) continue;
             expanded.add(id);
-            Collection<Integer> v = variations.apply(id);
+            var v = variations.apply(id);
             if (v != null) expanded.addAll(v);
         }
         if (expanded.isEmpty()) return;
@@ -229,16 +229,14 @@ public class GearSearch
             if (size >= 1) stack[size - 1] = 1;
         }
         else if ("bankSearchFilter".equals(name) && size >= 2)
-        {
             stack[size - 2] = filterIds.contains(stack[size - 1]) ? 1 : 0;
-        }
     }
 
     @Subscribe
     public void onWidgetLoaded(WidgetLoaded e)
     {
         if (e.getGroupId() != BANK_GROUP || !GearKit.safe(autoFilterBank)) return;
-        Collection<Integer> ids = missing.get();
+        var ids = missing.get();
         if (ids == null || ids.isEmpty()) return;
         List<Integer> copy = new ArrayList<>(ids);
         onClientThread.accept(() -> filterBank(copy));
@@ -249,6 +247,6 @@ public class GearSearch
     {
         if (e.getGroupId() != BANK_GROUP) return;
         bankFiltering = false;
-        filterIds = Collections.emptySet();
+        filterIds = emptySet();
     }
 }

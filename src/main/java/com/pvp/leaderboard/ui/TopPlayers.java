@@ -10,6 +10,9 @@ import java.util.concurrent.*;
 import javax.swing.*;
 import java.util.List;
 import static com.pvp.leaderboard.ui.Ui.*;
+import static java.lang.Math.*;
+import static javax.swing.SwingUtilities.*;
+import static com.pvp.leaderboard.util.JsonLenient.*;
 
 /**
  * "Top players" view — a scrollable Top 100 leaderboard mirroring the website,
@@ -63,7 +66,7 @@ public class TopPlayers extends RowsPanel
 
         // Three rows of two: every label, "Tournament" included, shows in full.
         bar = bucketBar("topPlayersBucketBar", "topPlayersBucketBtn", 3, 2, BUCKETS, this::loadBucket);
-        left(maxH(bar, Math.max(78, bar.getPreferredSize().height)));
+        left(maxH(bar, max(78, bar.getPreferredSize().height)));
         add(bar);
 
         statusLabel.setName("topPlayersStatus");
@@ -104,7 +107,7 @@ public class TopPlayers extends RowsPanel
         // rows for the whole session. Each tab visit / bucket toggle re-asks;
         // within the hour it's a cache hit (no network), after the hour it
         // refetches.
-        CompletableFuture<JsonObject> future = pvpApi.getLeaderboard(bucketKey);
+        var future = pvpApi.getLeaderboard(bucketKey);
         if (future == null)
         {
             showStatus("Unavailable");
@@ -112,7 +115,7 @@ public class TopPlayers extends RowsPanel
         }
 
         // Already cached (future completed) → render immediately, no flash.
-        JsonObject ready = future.getNow(null);
+        var ready = future.getNow(null);
         if (ready != null)
         {
             renderTop(ready);
@@ -120,12 +123,12 @@ public class TopPlayers extends RowsPanel
         }
 
         showStatus("Loading…");
-        future.thenAccept(data -> SwingUtilities.invokeLater(() ->
+        future.thenAccept(data -> invokeLater(() ->
         {
             if (bucketKey.equals(selectedBucket)) renderTop(data);
         })).exceptionally(ex ->
         {
-            SwingUtilities.invokeLater(() ->
+            invokeLater(() ->
             {
                 if (bucketKey.equals(selectedBucket)) showStatus("Unavailable");
             });
@@ -137,13 +140,9 @@ public class TopPlayers extends RowsPanel
     private void renderTop(JsonObject data)
     {
         if (data != null && data.has("players"))
-        {
             renderRows(parseTop(data, 100));
-        }
         else
-        {
             showStatus("Unavailable");
-        }
     }
 
     private void showStatus(String text)
@@ -167,9 +166,7 @@ public class TopPlayers extends RowsPanel
         }
         statusLabel.setText("Showing top " + rows.size());
         for (Row r : rows)
-        {
             listPanel.add(buildRow(r));
-        }
         // The rows that decide the fit only exist now, and the panel itself
         // hasn't resized, so nothing else would trigger it.
         fit.restart(getWidth());
@@ -190,8 +187,8 @@ public class TopPlayers extends RowsPanel
      */
     private void revalidateUp()
     {
-        Container scrollPane = SwingUtilities.getAncestorOfClass(JScrollPane.class, this);
-        Container target = (scrollPane != null) ? scrollPane.getParent() : getParent();
+        var scrollPane = getAncestorOfClass(JScrollPane.class, this);
+        var target = (scrollPane != null) ? scrollPane.getParent() : getParent();
         if (target != null)
         {
             target.revalidate();
@@ -226,7 +223,6 @@ public class TopPlayers extends RowsPanel
      * by the same pass that positions the rows — there's no window where
      * the text is sized for a stale width.
      */
-    @Override
     public void doLayout()
     {
         fit.refit(getWidth());
@@ -241,20 +237,20 @@ public class TopPlayers extends RowsPanel
     static List<Row> parseTop(JsonObject data, int limit)
     {
         List<Row> rows = new ArrayList<>();
-        for (JsonElement el : JsonLenient.optArray(data, "players"))
+        for (var el : optArray(data, "players"))
         {
-            JsonObject p = el.isJsonObject() ? el.getAsJsonObject() : null;
-            long position = JsonLenient.optWhole(p, "position");
+            var p = el.isJsonObject() ? el.getAsJsonObject() : null;
+            long position = optWhole(p, "position");
             String name = null;
-            for (JsonElement n : JsonLenient.optArray(p, "player_names"))
+            for (var n : optArray(p, "player_names"))
             {
-                String s = JsonLenient.str(n);
+                String s = str(n);
                 if (name == null && s != null && !s.trim().isEmpty()) name = s;
             }
             String division = RankUtils.division(p);
             if (position > 0 && name != null && division != null) rows.add(new Row((int) position, name, division));
         }
         rows.sort(Comparator.comparingInt(r -> r.worldRank));
-        return rows.subList(0, Math.min(Math.max(0, limit), rows.size()));
+        return rows.subList(0, min(max(0, limit), rows.size()));
     }
 }

@@ -107,9 +107,7 @@ public class MemberCache
         {
             String c = NameUtils.canonicalKey(n);
             if (!c.isEmpty())
-            {
                 out.add(c);
-            }
         }
         return out;
     }

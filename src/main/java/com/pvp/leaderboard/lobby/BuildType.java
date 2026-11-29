@@ -1,4 +1,5 @@
 package com.pvp.leaderboard.lobby;
+import lombok.*;
 
 /**
  * Account-build types a player can advertise / fight as. Multi-select at
@@ -11,6 +12,7 @@ package com.pvp.leaderboard.lobby;
  * → Pure). {@code EnumSet} iteration follows declaration order, so the
  * current-style bar's build CSV always renders Main-first.
  */
+@RequiredArgsConstructor
 public enum BuildType
 {
     MAIN("Main"),
@@ -19,8 +21,4 @@ public enum BuildType
 
     public final String label;
 
-    BuildType(String label)
-    {
-        this.label = label;
-    }
 }

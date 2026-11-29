@@ -1,12 +1,16 @@
 package com.pvp.leaderboard.perf;
 
+import lombok.*;
 import com.pvp.leaderboard.util.*;
 import java.util.*;
 import java.util.function.*;
 import java.util.regex.*;
+import static java.lang.Math.*;
+import static com.pvp.leaderboard.util.RankUtils.*;
 
 /** The player search's text read as commands and a name: results, worlds, stat terms on your side or, after opp, the
  *  opponent's, rank terms on the opponent's stored rank, and name for a name only. Every other word is the name. */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class FightQuery
 {
     private static final String OP = "([<>]=?|=)\\s*", NUM = "(\\d*\\.?\\d+)", OPP = "(?:(?<!\\S)(opp)\\s*)?";
@@ -27,15 +31,9 @@ final class FightQuery
     /** Every command the text holds as one test; null for none. */
     final Predicate<FightLog.Fight> test;
 
-    private FightQuery(String name, Predicate<FightLog.Fight> test)
-    {
-        this.name = name;
-        this.test = test;
-    }
-
     static FightQuery of(String text)
     {
-        StringBuilder t = new StringBuilder(text == null ? "" : text);
+        var t = new StringBuilder(text == null ? "" : text);
         String tail = "";
         Matcher n = NAME.matcher(t);
         if (n.find())
@@ -58,7 +56,7 @@ final class FightQuery
         if (!worlds.isEmpty()) all.add(f -> f.world > 0 && worlds.contains(f.world));
         String k = FightFilter.key(t + " " + tail);
         return new FightQuery(k.isEmpty() ? null : k, all.isEmpty() ? null : f -> {
-            for (Predicate<FightLog.Fight> p : all) if (!p.test(f)) return false;
+            for (var p : all) if (!p.test(f)) return false;
             return true;
         });
     }
@@ -94,9 +92,7 @@ final class FightQuery
         int size = r == MMR ? 1 : SIZES[r];
         String row = String.valueOf(r);
         if (part > size || part > 0 && (pair || pct) || pct && !PCT.contains(row) || pair && !PAIR.contains(row))
-        {
             return null;
-        }
         double a = Double.parseDouble(m.group(3) + m.group(4)), b = pair ? Double.parseDouble(m.group(6)) : 0;
         int at = part > 0 ? part - 1 : m.group(3).isEmpty() ? 0 : r == 2 ? 1 : r == 1 || r == 9 ? 2 : 0;
         final int fr = r;
@@ -114,11 +110,11 @@ final class FightQuery
         for (String t : FightFilter.TIERS) if (t.replace(" ", "").equalsIgnoreCase(typed)) tier = t;
         String op = m.group(2), div = m.group(4);
         boolean age = "3rd Age".equals(tier);
-        int lo = RankUtils.indexOfTier(age ? tier : tier + " " + (div == null ? "3" : div));
-        int hi = RankUtils.indexOfTier(age ? tier : tier + " " + (div == null ? "1" : div));
+        int lo = indexOfTier(age ? tier : tier + " " + (div == null ? "3" : div));
+        int hi = indexOfTier(age ? tier : tier + " " + (div == null ? "1" : div));
         if (lo < 0 || hi < 0 || age && div != null) return null;
         return f -> {
-            int s = RankUtils.indexOfTier(f.oppRank);
+            int s = indexOfTier(f.oppRank);
             return s >= 0 && (op.equals("=") ? s >= lo && s <= hi
                 : cmp(op, s, op.contains(">") == op.contains("=") ? lo : hi));
         };
@@ -140,7 +136,7 @@ final class FightQuery
         {
             double g = r == 1 ? FightsPanel.ghostPart(at(s, 8)) : 0, x = shown(FightsPanel.number(at(s, r)) + g);
             double d = x - shown(FightsPanel.number(at(o, r)) + (r == 1 ? FightsPanel.ghostPart(at(o, 8)) : 0));
-            d = Math.abs(d) < 1e-9 ? 0 : Math.signum(d) * shown(Math.abs(d));
+            d = abs(d) < 1e-9 ? 0 : signum(d) * shown(abs(d));
             return r == 1 ? new double[]{x, Double.isNaN(x) ? x : shown(g), d} : new double[]{x, d};
         }
         if (r == 9)
@@ -158,7 +154,7 @@ final class FightQuery
         if (p.length != want) return v;
         for (int i = 0; i < want; i++) v[i] = FightsPanel.number(p[i]);
         if (r == 0) v[2] = share(v);
-        if (r == 3) v[2] = v[2] > 0 ? Math.round(v[0] / v[2] * 100) : Double.NaN;
+        if (r == 3) v[2] = v[2] > 0 ? round(v[0] / v[2] * 100) : Double.NaN;
         return v;
     }
 
@@ -166,7 +162,7 @@ final class FightQuery
      *  it. */
     private static double share(double[] v)
     {
-        return v[1] > 0 ? Math.round(v[0] * 100 / v[1]) : Double.NaN;
+        return v[1] > 0 ? round(v[0] * 100 / v[1]) : Double.NaN;
     }
 
     /** A number as the card shows it ({@link OverallStats#num}). */

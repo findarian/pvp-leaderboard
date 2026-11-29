@@ -9,6 +9,8 @@ import javax.swing.*;
 import javax.swing.plaf.basic.*;
 import static com.pvp.leaderboard.ui.Ui.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.lang.Math.*;
+import static javax.swing.SwingUtilities.*;
 
 /**
  * The Player Lookup rating rows: one block per bucket with the bucket
@@ -72,9 +74,7 @@ public class RankProgress extends JPanel
             left(bar);
             bar.setUI(new BasicProgressBarUI()
             {
-                @Override
                 protected Color getSelectionForeground() { return Color.WHITE; }
-                @Override
                 protected Color getSelectionBackground() { return Color.WHITE; }
             });
             progressBars[i] = bar;
@@ -87,7 +87,7 @@ public class RankProgress extends JPanel
             bucketPanel.add(longestLabels[i]);
 
             add(bucketPanel);
-            Component gap = i < BUCKET_KEYS.length - 1 ? add(vgap(14)) : null;
+            var gap = i < BUCKET_KEYS.length - 1 ? add(vgap(14)) : null;
             if (i == 1)
             {
                 tournamentRow = bucketPanel;
@@ -143,11 +143,11 @@ public class RankProgress extends JPanel
         String top = card == null ? null : str(card.get("top_percent"));
         String line = division == null ? "—" : division + (rankNumber > 0 ? " #" + rankNumber : "")
             + (top == null || top.isEmpty() ? "" : " " + top);
-        double pct = division == null ? 0 : Math.max(0, Math.min(100, optDouble(card, "progress", "3rd Age".equals(division) ? 100 : 0)));
+        double pct = division == null ? 0 : max(0, min(100, optDouble(card, "progress", "3rd Age".equals(division) ? 100 : 0)));
         double rating = optDouble(card, "rating", Double.NaN);
-        String barText = !"Dragon 1".equals(division) && !"3rd Age".equals(division) ? Math.round(pct) + "%"
-            : Double.isNaN(rating) ? "-" : Math.round(rating) + " MMR";
-        SwingUtilities.invokeLater(() -> {
+        String barText = !"Dragon 1".equals(division) && !"3rd Age".equals(division) ? round(pct) + "%"
+            : Double.isNaN(rating) ? "-" : round(rating) + " MMR";
+        invokeLater(() -> {
             Color rankColor = RankUtils.getRankColor(line);
             rankLabels[idx].setText(line);
             rankLabels[idx].setForeground(rankColor);
@@ -158,9 +158,7 @@ public class RankProgress extends JPanel
 
             setStreaks(idx, streak, false, bestStreak);
             if (idx == 1)
-            {
                 setTournamentRowVisible(division != null);
-            }
         });
     }
 
@@ -168,7 +166,7 @@ public class RankProgress extends JPanel
     {
         int idx = getBucketIndex(bucket);
         if (idx < 0) return;
-        SwingUtilities.invokeLater(() -> setStreaks(idx, streak, plus, bestStreak));
+        invokeLater(() -> setStreaks(idx, streak, plus, bestStreak));
     }
 
     private void setStreaks(int idx, int streak, boolean plus, int bestStreak)
@@ -182,18 +180,18 @@ public class RankProgress extends JPanel
     /** {@code "Current Winstreak 4"} ({@code "100+"} when the loaded history ran out before a loss). */
     static String streakText(int streak, boolean plus)
     {
-        return "Current Winstreak " + Math.max(0, streak) + (plus ? "+" : "");
+        return "Current Winstreak " + max(0, streak) + (plus ? "+" : "");
     }
 
     /** {@code "Longest Streak 12"}. */
     static String bestText(int bestStreak)
     {
-        return "Longest Streak " + Math.max(0, bestStreak);
+        return "Longest Streak " + max(0, bestStreak);
     }
 
     public void reset()
     {
-        SwingUtilities.invokeLater(() -> {
+        invokeLater(() -> {
             for (int i = 0; i < BUCKET_KEYS.length; i++)
             {
                 rankLabels[i].setText(" ");

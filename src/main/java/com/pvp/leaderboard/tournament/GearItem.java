@@ -2,10 +2,10 @@ package com.pvp.leaderboard.tournament;
 
 import com.google.gson.*;
 import com.pvp.leaderboard.game.*;
-import com.pvp.leaderboard.util.*;
 import java.util.*;
 import lombok.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.util.Collections.*;
 
 /** One item: a row of a gear set, or an item read from a kit ({@code noted} only there; {@code variants},
  *  {@code altIds} and {@code inv} only on set rows). */
@@ -47,7 +47,7 @@ public final class GearItem
     public static GearItem fromJson(JsonElement e)
     {
         if (e == null || !e.isJsonObject()) return null;
-        JsonObject o = e.getAsJsonObject();
+        var o = e.getAsJsonObject();
         Integer id = optInteger(o, "id");
         Integer qty = optInteger(o, "qty");
         if (id == null || id < 1 || qty == null || qty < 1) return null;
@@ -61,15 +61,15 @@ public final class GearItem
     /** {@code inv}: exactly {@code need} distinct whole slots 0-27, sorted; empty for anything else. */
     static List<Integer> invOf(JsonObject o, int need)
     {
-        JsonElement e = o.get("inv");
-        if (e == null || !e.isJsonArray() || e.getAsJsonArray().size() != need) return Collections.emptyList();
+        var e = o.get("inv");
+        if (e == null || !e.isJsonArray() || e.getAsJsonArray().size() != need) return emptyList();
         Set<Integer> out = new TreeSet<>();
-        for (JsonElement a : e.getAsJsonArray())
+        for (var a : e.getAsJsonArray())
         {
             Integer v = wholeNumber(a);
-            if (v == null || v < 0 || v >= INVENTORY_SLOTS || !out.add(v)) return Collections.emptyList();
+            if (v == null || v < 0 || v >= INVENTORY_SLOTS || !out.add(v)) return emptyList();
         }
-        return Collections.unmodifiableList(new ArrayList<>(out));
+        return unmodifiableList(new ArrayList<>(out));
     }
 
     public List<Integer> ids()
@@ -88,7 +88,7 @@ public final class GearItem
     static List<Integer> altIdsOf(JsonObject o)
     {
         List<Integer> out = new ArrayList<>();
-        for (JsonElement a : optArray(o, "alt_ids"))
+        for (var a : optArray(o, "alt_ids"))
         {
             Integer v = wholeNumber(a);
             if (v != null) out.add(v);
@@ -113,13 +113,13 @@ public final class GearItem
 
     static List<Integer> alternatives(int id, Collection<Integer> raw)
     {
-        if (raw == null || raw.isEmpty()) return Collections.emptyList();
+        if (raw == null || raw.isEmpty()) return emptyList();
         Set<Integer> out = new LinkedHashSet<>();
         for (Integer alt : raw)
         {
             if (alt != null && alt > 0 && alt != id) out.add(alt);
         }
-        return out.isEmpty() ? Collections.<Integer>emptyList() : Collections.unmodifiableList(new ArrayList<>(out));
+        return out.isEmpty() ? Collections.<Integer>emptyList() : unmodifiableList(new ArrayList<>(out));
     }
 
     static String wornSlot(String s)

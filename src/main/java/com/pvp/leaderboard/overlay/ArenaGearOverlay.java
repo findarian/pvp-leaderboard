@@ -38,7 +38,7 @@ public class ArenaGearOverlay extends Overlay
     private volatile Supplier<GearReporter.View> view = () -> GearReporter.View.EMPTY;
 
     private final Map<Widget, Integer> originalColors = new IdentityHashMap<>();
-    private boolean greyed;
+    boolean greyed;
 
     @Inject
     public ArenaGearOverlay(Client client, TooltipManager tooltips, KitReader reader, GearSearch search, OppTracker sessions)
@@ -58,12 +58,6 @@ public class ArenaGearOverlay extends Overlay
         view = supplier == null ? () -> GearReporter.View.EMPTY : supplier;
     }
 
-    boolean isGreyed()
-    {
-        return greyed;
-    }
-
-    @Override
     public Dimension render(Graphics2D g)
     {
         try
@@ -78,7 +72,7 @@ public class ArenaGearOverlay extends Overlay
 
     private void renderInner(Graphics2D g)
     {
-        GearReporter.View v = view.get();
+        var v = view.get();
         boolean live = v != null && v.event != null && v.event.arena && v.event.running;
         if (!live)
         {
@@ -86,7 +80,7 @@ public class ArenaGearOverlay extends Overlay
             greyed = false;
             return;
         }
-        DuelScreen s = reader.screen();
+        var s = reader.screen();
         boolean againstOpponent = s != null && isTourneyOpp(v, s.opponentName);
         boolean grey = againstOpponent && !v.verifiedOk();
         applyGrey(grey);
@@ -102,24 +96,20 @@ public class ArenaGearOverlay extends Overlay
         {
             String want = v.event.set.spellbook;
             if (againstOpponent && s.ownPanel >= 0 && s.ownKit != null && !want.equals(s.ownKit.spellbook))
-            {
                 outline(g, spellbookBox(DUEL_PANELS[s.ownPanel]), OUTLINE);
-            }
             if (ownChest && !want.equals(reader.suppliesBook()))
-            {
                 outline(g, spellbookBox(SUPPLIES_PANELS[chest]), OUTLINE);
-            }
         }
         if (v.diff != null && !v.diff.extra.isEmpty())
         {
-            ArenaWidgets.KitPanel own = againstOpponent && s.ownPanel >= 0 && GearSet.BUILDS.get(s.ownPanel).equals(v.event.set.build)
+            var own = againstOpponent && s.ownPanel >= 0 && GearSet.BUILDS.get(s.ownPanel).equals(v.event.set.build)
                 ? DUEL_PANELS[s.ownPanel] : ownChest ? SUPPLIES_PANELS[chest] : null;
             if (own != null) outlineExtras(g, own, v.diff.extra);
         }
-        GearSearch.Highlight h = search.highlight();
+        var h = search.highlight();
         if (h != null)
         {
-            ArenaWidgets.KitPanel panel = s != null && s.ownPanel >= 0 ? DUEL_PANELS[s.ownPanel]
+            var panel = s != null && s.ownPanel >= 0 ? DUEL_PANELS[s.ownPanel]
                 : reader.suppliesPanel() >= 0 ? SUPPLIES_PANELS[reader.suppliesPanel()] : null;
             if (panel != null) outlineRows(g, panel, h);
         }
@@ -127,7 +117,7 @@ public class ArenaGearOverlay extends Overlay
 
     private boolean isTourneyOpp(GearReporter.View v, String name)
     {
-        MatchSeries series = sessions.getActiveSeries();
+        var series = sessions.getActiveSeries();
         if (series == null || !series.hasNamedOpponent() || name == null) return false;
         if (series.tournamentId != null && !series.tournamentId.isEmpty() && !series.tournamentId.equals(v.event.tournamentId)) return false;
         String want = NameUtils.canonicalKey(series.opponentName);
@@ -161,10 +151,10 @@ public class ArenaGearOverlay extends Overlay
             }
         }
         if (depth <= 0) return;
-        for (Widget[] kids : KitReader.kids(w))
+        for (var kids : KitReader.kids(w))
         {
             if (kids == null) continue;
-            for (Widget k : kids) colourTexts(k, grey, depth - 1);
+            for (var k : kids) colourTexts(k, grey, depth - 1);
         }
     }
 
@@ -175,7 +165,7 @@ public class ArenaGearOverlay extends Overlay
         {
             Widget w = client.getWidget(id);
             if (w == null || w.isHidden()) continue;
-            Rectangle b = w.getBounds();
+            var b = w.getBounds();
             if (b != null) g.fill(b);
         }
     }
@@ -188,7 +178,7 @@ public class ArenaGearOverlay extends Overlay
         {
             Widget w = client.getWidget(id);
             if (w == null || w.isHidden()) continue;
-            Rectangle b = w.getBounds();
+            var b = w.getBounds();
             if (b != null && b.contains(mouse.getX(), mouse.getY()))
             {
                 tooltips.add(new Tooltip(tooltipFor(v)));
@@ -208,7 +198,7 @@ public class ArenaGearOverlay extends Overlay
     public void onMenuEntryAdded(MenuEntryAdded e)
     {
         if (!greyed) return;
-        MenuEntry entry = e.getMenuEntry();
+        var entry = e.getMenuEntry();
         if (entry == null || !GearWatcher.contains(DUEL_CONFIRMS, entry.getParam1())) return;
         String option = entry.getOption();
         if (option == null || !"confirm".equals(option.replaceAll("<[^>]*>", "").trim().toLowerCase(Locale.ROOT))) return;
@@ -232,7 +222,7 @@ public class ArenaGearOverlay extends Overlay
         {
             Widget w = client.getWidget(id);
             if (w == null || w.isHidden()) continue;
-            Rectangle b = w.getBounds();
+            var b = w.getBounds();
             if (b != null && !b.isEmpty()) return b;
         }
         return null;
@@ -242,11 +232,11 @@ public class ArenaGearOverlay extends Overlay
     {
         Widget list = client.getWidget(panel.itemsList);
         if (list == null || list.isHidden()) return;
-        Rectangle visibleArea = list.getBounds();
-        for (Widget row : KitReader.slotsOf(list))
+        var visibleArea = list.getBounds();
+        for (var row : KitReader.slotsOf(list))
         {
             if (!h.matches(row, ItemVariationMapping::map)) continue;
-            Rectangle b = row.getBounds();
+            var b = row.getBounds();
             if (b != null && (visibleArea == null || visibleArea.intersects(b))) outline(g, b, OUTLINE);
         }
     }
@@ -260,12 +250,12 @@ public class ArenaGearOverlay extends Overlay
             Widget w = KitReader.itemWidget(client.getWidget(id), 3);
             if (w != null) held.add(w);
         }
-        for (Widget slot : KitReader.slotsOf(client.getWidget(panel.inventory)))
+        for (var slot : KitReader.slotsOf(client.getWidget(panel.inventory)))
         {
             Widget w = KitReader.itemWidget(slot, 2);
             if (w != null) held.add(w);
         }
-        for (GearDiff.Row r : extras)
+        for (var r : extras)
         {
             var h = new GearSearch.Highlight(r.itemId, r.altIds, null, 0L);
             int left = r.need == 0 ? r.have : r.overBy();

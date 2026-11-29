@@ -31,7 +31,7 @@ public class WinRateChart extends JPanel
 
         int wins = 0;
         int total = 0;
-        for (JsonObject m : sorted)
+        for (var m : sorted)
         {
             String result = optString(m, "result").toLowerCase();
             if ("win".equals(result)) wins++;
@@ -39,15 +39,12 @@ public class WinRateChart extends JPanel
             {
                 total++;
                 if (total >= 10) // Only show after 10 games to avoid noise
-                {
                     history.add((double) wins / total * 100.0);
-                }
             }
         }
         return history;
     }
 
-    @Override
     protected void paintComponent(Graphics g)
     {
         super.paintComponent(g);

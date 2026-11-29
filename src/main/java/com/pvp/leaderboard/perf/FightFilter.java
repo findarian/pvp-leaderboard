@@ -3,6 +3,7 @@ package com.pvp.leaderboard.perf;
 import com.pvp.leaderboard.util.*;
 import java.util.*;
 import java.util.function.*;
+import static com.pvp.leaderboard.util.NameUtils.*;
 
 /** The filters both views share, in this order: Played as, Style, Minimum opponent rank, Show, No Kill Fights, the
  *  player search, then Most recent fights. */
@@ -34,7 +35,7 @@ final class FightFilter
     List<FightLog.Fight> apply(List<FightLog.Fight> newestFirst)
     {
         List<FightLog.Fight> out = new ArrayList<>();
-        for (FightLog.Fight f : newestFirst)
+        for (var f : newestFirst)
         {
             if (recent > 0 && out.size() >= recent) break;
             if (keeps(f)) out.add(f);
@@ -45,7 +46,7 @@ final class FightFilter
     /** Every filter but the count. */
     boolean keeps(FightLog.Fight f)
     {
-        return (self == null || NameUtils.canonicalKey(self).equals(NameUtils.canonicalKey(f.self)))
+        return (self == null || canonicalKey(self).equals(canonicalKey(f.self)))
             && (style == null || style.equalsIgnoreCase(f.style))
             && (min < 0 || tier(f.oppRank) >= min)
             && (result == null || result.equals(f.result) || "loss".equals(result) && "died".equals(f.result))
@@ -58,7 +59,7 @@ final class FightFilter
     /** {@code name} as the search compares it: lower case, underscores and hyphens as spaces, blanks as one space. */
     static String key(String name)
     {
-        return NameUtils.canonicalKey(name == null ? null : name.replace('_', ' ').replace('-', ' '));
+        return canonicalKey(name == null ? null : name.replace('_', ' ').replace('-', ' '));
     }
 
     /** The tier of a v3 division label, by {@link #TIERS}; -1 for none. */

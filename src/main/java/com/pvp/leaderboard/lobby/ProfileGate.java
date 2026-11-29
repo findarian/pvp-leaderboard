@@ -9,6 +9,7 @@ import java.util.concurrent.atomic.*;
 import java.util.function.*;
 import javax.inject.*;
 import javax.swing.*;
+import static com.pvp.leaderboard.util.JsonLenient.*;
 
 /**
  * Production {@link JoinGate} backed by
@@ -162,7 +163,6 @@ public final class ProfileGate implements JoinGate
         refresh();
     }
 
-    @Override
     public Map<Style, Integer> getMatchCounts()
     {
         synchronized (counts)
@@ -171,10 +171,8 @@ public final class ProfileGate implements JoinGate
         }
     }
 
-    @Override
     public boolean isLoggedIn() { return loggedIn; }
 
-    @Override
     public void refresh()
     {
         if (!refreshing.compareAndSet(false, true))
@@ -185,7 +183,7 @@ public final class ProfileGate implements JoinGate
         }
         fireOnEdt(); // refreshing=true
 
-        Supplier<String> nameSup = nameSupplier;
+        var nameSup = nameSupplier;
         String name = nameSup != null ? nameSup.get() : null;
         if (name == null || name.trim().isEmpty())
         {
@@ -262,9 +260,7 @@ public final class ProfileGate implements JoinGate
         if (!loggedIn) return;
         long interval = RETRY_MIN_MS;
         for (int i = 1; i < misses && interval < RECHECK_MS; i++)
-        {
             interval *= 2;
-        }
         if (interval > RECHECK_MS) interval = RECHECK_MS;
         cancelAutoRefreshLocked();
         autoRefresh = scheduler.scheduleAtFixedRate(
@@ -299,7 +295,7 @@ public final class ProfileGate implements JoinGate
         // mod account still surfaces the [MOD] chip on the self-preview
         // row even when match counts are absent (brand-new account,
         // partial profile payload, etc.). Strict-boolean only.
-        JsonObject cum = JsonLenient.optObject(profile, "cumulative_stats");
+        var cum = optObject(profile, "cumulative_stats");
         if (cum == null)
         {
             zeroCounts();
@@ -315,15 +311,15 @@ public final class ProfileGate implements JoinGate
         EnumMap<Style, Integer> nextCounts = new EnumMap<>(Style.class);
         for (Style s : Style.values())
         {
-            JsonObject b = JsonLenient.optObject(cum, bucketFor(s));
+            var b = optObject(cum, bucketFor(s));
             int total = 0;
             if (b != null)
             {
                 // Defensive ints — the value may arrive as an integer or a
                 // decimal number; getAsInt() handles both via Gson's coercion.
-                int wins = JsonLenient.optInt(b, "wins", 0);
-                int losses = JsonLenient.optInt(b, "losses", 0);
-                int ties = JsonLenient.optInt(b, "ties", 0);
+                int wins = optInt(b, "wins", 0);
+                int losses = optInt(b, "losses", 0);
+                int ties = optInt(b, "ties", 0);
                 total = wins + losses + ties;
                 if (total < 0) total = 0;
             }
@@ -373,13 +369,11 @@ public final class ProfileGate implements JoinGate
         }
     }
 
-    @Override
     public void addListener(Runnable listener)
     {
         if (listener != null) listeners.add(listener);
     }
 
-    @Override
     public void removeListener(Runnable listener)
     {
         if (listener != null) listeners.remove(listener);
@@ -389,18 +383,14 @@ public final class ProfileGate implements JoinGate
     {
         if (listeners.isEmpty()) return;
         if (SwingUtilities.isEventDispatchThread())
-        {
             fireAll();
-        }
         else
-        {
             SwingUtilities.invokeLater(this::fireAll);
-        }
     }
 
     private void fireAll()
     {
-        for (Runnable r : listeners)
+        for (var r : listeners)
         {
             try { r.run(); }
             catch (Exception e) { }

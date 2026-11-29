@@ -67,9 +67,7 @@ final class TournamentInfoCard extends CapPanel
         when = label("tournament-when-" + t.tournamentId, "", PLAIN, LINE_PT, null);
         add(when);
         if (closes(t, zone, nowMs.getAsLong()).isEmpty())
-        {
             closes = null;
-        }
         else
         {
             closes = label("tournament-closes-" + t.tournamentId, "", PLAIN, LINE_PT, MUTED);
@@ -79,7 +77,7 @@ final class TournamentInfoCard extends CapPanel
         add(vgap(6));
         add(pairRow(tabButton(t.isRunning() || t.isTfs() ? "Standings" : "Players", "tournament-standings-" + t.tournamentId, () -> p.openView(t)),
             tabButton("Rules", "tournament-rules-" + t.tournamentId, () -> p.openRules(t))));
-        JComponent signUp = signUp(myStatus, p, myCount, refused);
+        var signUp = signUp(myStatus, p, myCount, refused);
         if (signUp != null)
         {
             add(vgap(4));
@@ -209,12 +207,12 @@ final class TournamentInfoCard extends CapPanel
         add(vgap(6));
         long total = optLong(team, "total", 0L);
         addLine("tfs-team-", optString(team, "name") + " - " + gp(total) + " gp", total < 0 ? NEGATIVE : Color.WHITE);
-        JsonObject votes = optObject(team, "votes");
-        JsonArray mine = optArray(team, "mine");
-        for (JsonElement e : optArray(team, "members"))
+        var votes = optObject(team, "votes");
+        var mine = optArray(team, "mine");
+        for (var e : optArray(team, "members"))
         {
             if (!e.isJsonObject()) continue;
-            JsonObject m = e.getAsJsonObject();
+            var m = e.getAsJsonObject();
             String k = optString(m, "k"), name = optString(m, "name"), rank = optString(m, "rank");
             var row = new JPanel(new BorderLayout(4, 0));
             row.setOpaque(false);
@@ -228,12 +226,12 @@ final class TournamentInfoCard extends CapPanel
                 row.add(b, BorderLayout.EAST);
             }
             add(pin(left(row)));
-            JsonArray items = optArray(m, "items");
+            var items = optArray(m, "items");
             if (items.size() == 0) continue;
             var grid = new JPanel(new GridLayout(0, 2));
             grid.setName("tfs-items-" + name);
             grid.setOpaque(false);
-            for (JsonElement i : items)
+            for (var i : items)
             {
                 if (!i.isJsonArray() || i.getAsJsonArray().size() < 2) continue;
                 int id = i.getAsJsonArray().get(0).getAsInt(), q = i.getAsJsonArray().get(1).getAsInt();
@@ -325,7 +323,7 @@ final class TournamentInfoCard extends CapPanel
     static String limitsLine(Tourney t)
     {
         List<String> parts = new ArrayList<>();
-        for (Tourney.RankLimit l : t.rankLimits)
+        for (var l : t.rankLimits)
         {
             String label = Tourney.categoryLabel(l.bucket);
             if (l.minIdx >= 0 && l.maxIdx >= 0) parts.add("rank " + label + " " + rankLabel(l.minIdx) + " – " + rankLabel(l.maxIdx));

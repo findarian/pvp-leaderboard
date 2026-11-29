@@ -25,9 +25,7 @@ public class HistoryPanel extends JPanel
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         int[] widths = {40, 140, 60, 220, 180, 160};
         for (int i = 0; i < widths.length; i++)
-        {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
-        }
         add(new JScrollPane(table), BorderLayout.CENTER);
     }
 
@@ -37,9 +35,9 @@ public class HistoryPanel extends JPanel
             tableModel.setRowCount(0);
             if (matches == null) return;
 
-            for (JsonElement e : matches)
+            for (var e : matches)
             {
-                JsonObject match = e.getAsJsonObject();
+                var match = e.getAsJsonObject();
                 tableModel.addRow(new Object[]{
                     optString(match, "result"),
                     optString(match, "opponent_id"),
@@ -62,9 +60,7 @@ public class HistoryPanel extends JPanel
     private static String computeRatingChangePlain(JsonObject match)
     {
         if (PortalCap.isCapped(match))
-        {
             return PortalCap.LABEL;
-        }
         String change = FightsPanel.change(match);
         return "-".equals(change) ? change : change + " MMR";
     }

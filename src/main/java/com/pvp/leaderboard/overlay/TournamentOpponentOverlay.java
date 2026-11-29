@@ -10,6 +10,7 @@ import net.runelite.api.*;
 import net.runelite.client.ui.overlay.*;
 import net.runelite.client.ui.overlay.outline.*;
 import java.util.List;
+import static java.util.Collections.*;
 
 @Singleton
 public class TournamentOpponentOverlay extends Overlay
@@ -25,7 +26,7 @@ public class TournamentOpponentOverlay extends Overlay
     private volatile Supplier<Set<String>> oppsSupplier = () -> null;
 
     private Set<String> lookupKeys;
-    private List<Player> lookupResult = Collections.emptyList();
+    private List<Player> lookupResult = emptyList();
     private int lookupTick;
 
     @Inject
@@ -45,15 +46,12 @@ public class TournamentOpponentOverlay extends Overlay
         oppsSupplier = supplier;
     }
 
-    @Override
     public Dimension render(Graphics2D graphics)
     {
         try
         {
-            for (Player opponent : opponentsFor(oppsSupplier.get()))
-            {
+            for (var opponent : opponentsFor(oppsSupplier.get()))
                 renderer.drawOutline(opponent, OUTLINE_WIDTH, OUTLINE, OUTLINE_FEATHER);
-            }
         }
         catch (Exception ignored)
         {
@@ -64,13 +62,13 @@ public class TournamentOpponentOverlay extends Overlay
 
     private List<Player> opponentsFor(Set<String> keys)
     {
-        if (keys == null || keys.isEmpty()) return Collections.emptyList();
+        if (keys == null || keys.isEmpty()) return emptyList();
         int tick = client.getTickCount();
         if (!keys.equals(lookupKeys) || tick != lookupTick)
         {
             lookupKeys = keys;
             lookupTick = tick;
-            lookupResult = Collections.emptyList();
+            lookupResult = emptyList();
             lookupResult = findByKeys(keys);
         }
         return lookupResult;
@@ -81,7 +79,7 @@ public class TournamentOpponentOverlay extends Overlay
     {
         Player local = client.getLocalPlayer();
         List<Player> found = new ArrayList<>(1);
-        for (Player p : scene.all())
+        for (var p : scene.all())
         {
             if (p == null || p == local) continue;
             String name = p.getName();

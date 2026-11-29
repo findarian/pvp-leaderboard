@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.regex.*;
 import lombok.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.lang.Math.*;
 
 @EqualsAndHashCode
 public final class StandingsRow
@@ -46,10 +47,10 @@ public final class StandingsRow
         rank = optInt(o, "rank", fallbackRank);
         displayName = optString(o, "display_name", optString(o, "name", acct.length() >= 8 ? acct.substring(0, 8) : acct));
         points = optDouble(o, "points", 0.0);
-        wins = Math.max(0, optInt(o, "wins", 0));
-        losses = Math.max(0, optInt(o, "losses", 0));
-        draws = Math.max(0, optInt(o, "draws", 0));
-        byes = Math.max(0, optInt(o, "byes", 0));
+        wins = max(0, optInt(o, "wins", 0));
+        losses = max(0, optInt(o, "losses", 0));
+        draws = max(0, optInt(o, "draws", 0));
+        byes = max(0, optInt(o, "byes", 0));
         status = optString(o, "status", "active");
         rankLabel = label == null || label.trim().isEmpty() ? null : label.trim();
         prizeGp = optWhole(o, "prize_gp");
@@ -79,10 +80,8 @@ public final class StandingsRow
     public static List<String> tierLabels(JsonObject payload)
     {
         List<String> out = new ArrayList<>();
-        for (JsonElement e : optArray(payload, "tier_labels"))
-        {
+        for (var e : optArray(payload, "tier_labels"))
             out.add(str(e));
-        }
         return out;
     }
 
@@ -91,7 +90,7 @@ public final class StandingsRow
     {
         List<StandingsRow> out = new ArrayList<>(arr.size());
         int i = 0;
-        for (JsonElement e : arr)
+        for (var e : arr)
         {
             i++;
             if (e == null || !e.isJsonObject()) continue;

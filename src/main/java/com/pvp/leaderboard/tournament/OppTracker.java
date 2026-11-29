@@ -33,13 +33,13 @@ public class OppTracker implements TournamentEventListener
     /** The canonical keys of every name the outline matches, or {@code null} while there is nothing to outline. */
     public Set<String> getHighlightedOpponentKeys()
     {
-        Set<String> keys = oppKeys;
+        var keys = oppKeys;
         return keys == null || fought(keys) ? null : keys;
     }
 
     public boolean isAwaiting()
     {
-        Set<String> wanted = oppKeys;
+        var wanted = oppKeys;
         return wanted != null && !fought(wanted);
     }
 
@@ -51,11 +51,11 @@ public class OppTracker implements TournamentEventListener
 
     public void onCombatWith(String playerName, int localWorld)
     {
-        Set<String> wanted = oppKeys;
+        var wanted = oppKeys;
         if (wanted == null || fought(wanted)) return;
         String key = NameUtils.canonicalKey(playerName);
         if (!wanted.contains(key)) return;
-        MatchSeries s = activeSeries;
+        var s = activeSeries;
         if (!onAssignedWorld(s, localWorld)) return;
         foughtId = s == null ? null : s.seriesId;
         foughtKey = key;
@@ -123,7 +123,6 @@ public class OppTracker implements TournamentEventListener
     }
 
     // ---- listener ----
-    @Override
     public void onTournamentState(List<Tourney> registrations, LiveTourney active)
     {
         if (active == null || !active.isRunning())
@@ -132,14 +131,13 @@ public class OppTracker implements TournamentEventListener
             return;
         }
         activeTournamentId = active.tournamentId;
-        MatchSeries s = active.series != null && active.series.isOpen() ? active.series : null;
+        var s = active.series != null && active.series.isOpen() ? active.series : null;
         activeSeries = s;
         if (s == null) oppKeys = null;
         else assign(s.seriesId, keysOf(s.outlineNames()));
         if (active.bye) forgetCombat();
     }
 
-    @Override
     public void onMatchAssigned(MatchSeries series)
     {
         activeTournamentId = series.tournamentId;
@@ -148,25 +146,22 @@ public class OppTracker implements TournamentEventListener
     }
 
     /** The push's {@code until} is not applied: the outline ends on the match's events, not by time. */
-    @Override
     public void onOpponentHighlight(String tournamentId, String opponentName, List<String> opponentNames)
     {
-        Set<String> keys = keysOf(opponentNames);
+        var keys = keysOf(opponentNames);
         if (keys.isEmpty()) keys = keysOf(Collections.singletonList(opponentName));
         if (keys.isEmpty()) return;
         if (!tournamentId.isEmpty()) activeTournamentId = tournamentId;
         assign(null, keys);
     }
 
-    @Override
     public void onOpponentHighlightClear(String tournamentId, String seriesId)
     {
         oppKeys = null;
-        MatchSeries s = activeSeries;
+        var s = activeSeries;
         if (s != null && (seriesId == null || seriesId.isEmpty() || seriesId.equals(s.seriesId))) activeSeries = null;
     }
 
-    @Override
     public void onBye(String tournamentId, int round, boolean noShow)
     {
         if (!tournamentId.isEmpty()) activeTournamentId = tournamentId;
@@ -175,19 +170,16 @@ public class OppTracker implements TournamentEventListener
         forgetCombat();
     }
 
-    @Override
     public void onRemoved(String tournamentId, String status, String reason, int round)
     {
         clearIf(tournamentId);
     }
 
-    @Override
     public void onCancelled(String tournamentId, String reason)
     {
         clearIf(tournamentId);
     }
 
-    @Override
     public void onFinished(String tournamentId, JsonObject winners, List<StandingsRow> standings)
     {
         clearIf(tournamentId);

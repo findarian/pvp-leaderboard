@@ -27,8 +27,10 @@
  */
 package com.pvp.leaderboard.perf;
 
+import lombok.*;
 import java.util.function.*;
 import net.runelite.api.kit.KitType;
+import static java.lang.Math.*;
 
 /** One hit from both sides' inputs: its expected damage, accuracy and hit range, and the chance it ends the fight.
  *  Adapted from PvP Performance Tracker's FightLogEntry and its hitsplat matching. */
@@ -40,6 +42,7 @@ final class PerfHit
      *  {@link PerfCalc#PRAYERS}); worn item ids by KitType index (-1 empty); the ring and ammo; an item's 13 bonuses
      *  (null when unknown); measured (its ring and ammo count) or assumed (the berserker ring (i), the weapon's usual
      *  ammo); its hitpoints and Hitpoints level. */
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     static final class Fighter
     {
         final int[] levels;
@@ -50,16 +53,6 @@ final class PerfHit
         final boolean measured;
         int hp = 99, hpLv = 99;
 
-        Fighter(int[] levels, int prayers, int[] gear, int ring, int ammo, IntFunction<int[]> stats, boolean measured)
-        {
-            this.levels = levels;
-            this.prayers = prayers;
-            this.gear = gear;
-            this.ring = ring;
-            this.ammo = ammo;
-            this.stats = stats;
-            this.measured = measured;
-        }
     }
 
     /** A hit's average damage, accuracy, minimum and maximum, and its roll's shape; an enchanted bolt's effect as a
@@ -77,7 +70,7 @@ final class PerfHit
         /** The highest hit possible: the roll's, or the bolt effect's when it is higher. */
         int top()
         {
-            return Math.max(Math.max(max, peak), procChance > 0 ? procMax : 0);
+            return max(max(max, peak), procChance > 0 ? procMax : 0);
         }
     }
 
@@ -121,13 +114,9 @@ final class PerfHit
     static Double ko(Hit hit, Anim anim, int hpBefore, Integer heal)
     {
         if (anim == Anim.MELEE_DRAGON_CLAWS_SPEC)
-        {
             return heal == null ? null : PerfCalc.clawsKo(hit.acc, hit.max, hpBefore, heal);
-        }
         if (anim == Anim.RANGED_DARK_BOW || anim == Anim.RANGED_DARK_BOW_SPEC)
-        {
             return heal == null ? null : PerfCalc.dbowKo(hit.acc, hit.min, hit.max, hpBefore, heal);
-        }
         double acc = anim.style == Anim.Style.MAGIC ? 1 : hit.acc;
         if (hit.shape == PerfCalc.STANDARD && hit.procChance > 0)
         {
@@ -136,14 +125,12 @@ final class PerfHit
             Double effect = PerfCalc.ko(1.0, hit.procMin, hit.procMax, hpBefore);
             double c = hit.procChance, p = (1 - c) * (roll == null ? 0 : roll)
                 + c * (hit.procSure ? 1 : acc) * (effect == null || hit.procNoKo ? 0 : effect);
-            return Math.max(0.0, Math.min(p, 1.0));
+            return max(0.0, min(p, 1.0));
         }
         if (hit.shape != PerfCalc.STANDARD)
-        {
             return PerfCalc.clampedKo(acc, hit.min, hit.max, hit.shape == PerfCalc.CLAMPED ? 1 : hit.shapeHits, hpBefore);
-        }
         return mix(PerfCalc.ko(acc, hit.min, hit.max, hpBefore),
-            PerfCalc.ko(acc, hit.min, hit.max, -Math.floorDiv(-hpBefore * hit.md, hit.mn)), hit.mc);
+            PerfCalc.ko(acc, hit.min, hit.max, -floorDiv(-hpBefore * hit.md, hit.mn)), hit.mc);
     }
 
     /** The same for a protection switch on the attack's tick, settled by {@code order} ({@link #settled}), else the two
@@ -200,13 +187,13 @@ final class PerfHit
     {
         double acc = anim.style == Anim.Style.MAGIC ? 1 : hit.acc, c = hit.shape == PerfCalc.STANDARD ? hit.procChance : 0,
             m = hit.hits > anim.hits ? 0 : hit.mc;
-        int n = hit.shape == PerfCalc.CLAMPED ? 1 : Math.max(1, hit.shapeHits), top = hit.max / (anim.hits > 1 ? 2 : 1),
-            lo = Math.min(hit.min, top);
-        if (anim == Anim.MELEE_DRAGON_CLAWS_SPEC) return (1 - Math.pow(1 - acc, 0.25)) * clamped(0, (hit.max - 1) / 2, 0, kinds,
+        int n = hit.shape == PerfCalc.CLAMPED ? 1 : max(1, hit.shapeHits), top = hit.max / (anim.hits > 1 ? 2 : 1),
+            lo = min(hit.min, top);
+        if (anim == Anim.MELEE_DRAGON_CLAWS_SPEC) return (1 - pow(1 - acc, 0.25)) * clamped(0, (hit.max - 1) / 2, 0, kinds,
             hp, cap);
         if (anim == Anim.RANGED_DARK_BOW || anim == Anim.RANGED_DARK_BOW_SPEC) return acc * clamped(hit.min / 2, hit.max / 2,
             48, kinds, hp, cap);
-        if (hit.shape != PerfCalc.STANDARD) return acc * clamped(hit.min / n, Math.max(hit.min / n, hit.max / n), 0, kinds, hp,
+        if (hit.shape != PerfCalc.STANDARD) return acc * clamped(hit.min / n, max(hit.min / n, hit.max / n), 0, kinds, hp,
             cap);
         return (1 - c) * acc * ((1 - m) * share(lo, top, 1, 1, kinds, hp, cap) + m * share(lo, top, hit.mn, hit.md, kinds, hp,
             cap)) + c * (hit.procSure ? 1 : acc) * share(hit.procMin, hit.procMax, 1, 1, kinds, hp, cap);
@@ -223,7 +210,7 @@ final class PerfHit
      *  reflects at least {@code hp}. */
     private static double clamped(int lo, int hi, int most, int kinds, int hp, int cap)
     {
-        int t = most > 0 ? Math.min(hi, most) : hi, f = Math.min(Math.max(0, lo), t), a = need(f, t, 1, 1, kinds, hp, cap);
+        int t = most > 0 ? min(hi, most) : hi, f = min(max(0, lo), t), a = need(f, t, 1, 1, kinds, hp, cap);
         return a > t ? 0 : (hi + 1 - (a > f ? a : 0)) / (hi + 1.0);
     }
 

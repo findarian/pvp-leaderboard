@@ -4,6 +4,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.*;
 import lombok.*;
+import static java.lang.Math.*;
 
 @RequiredArgsConstructor
 public final class GearReporter implements TournamentEventListener
@@ -31,16 +32,6 @@ public final class GearReporter implements TournamentEventListener
         public final boolean atArena;
         public final long nowMs;
 
-        public boolean hasEvent()
-        {
-            return event != null;
-        }
-
-        public boolean neverRead()
-        {
-            return event != null && kit == null;
-        }
-
         public boolean stale()
         {
             return kit != null && kit.stale;
@@ -55,7 +46,7 @@ public final class GearReporter implements TournamentEventListener
         {
             if (diff == null) return Collections.emptyList();
             List<Integer> out = new ArrayList<>();
-            for (GearDiff.Row r : diff.missing)
+            for (var r : diff.missing)
             {
                 out.add(r.itemId);
                 out.addAll(r.altIds);
@@ -106,7 +97,7 @@ public final class GearReporter implements TournamentEventListener
     public void tick()
     {
         long now = nowMs.getAsLong();
-        GearTracker.GearEvent ev = events.current();
+        var ev = events.current();
         View v;
         try
         {
@@ -118,14 +109,10 @@ public final class GearReporter implements TournamentEventListener
         }
         view = v;
         if (ev == null)
-        {
             resetSend();
-        }
         else if (v.kit != null && v.diff != null)
-        {
             sendIfDue(ev, v, now);
-        }
-        for (Consumer<View> l : listeners)
+        for (var l : listeners)
         {
             try
             {
@@ -183,18 +170,16 @@ public final class GearReporter implements TournamentEventListener
 
     private long jitterMs()
     {
-        return Math.round(jitter.getAsDouble() * JITTER_MS);
+        return round(jitter.getAsDouble() * JITTER_MS);
     }
 
     // ---------------------------------------------------------------- listener (EDT)
 
-    @Override
     public void onGearCheck(String tournamentId, int round, long untilEpochS)
     {
         forceAtMs = nowMs.getAsLong();
     }
 
-    @Override
     public void onGearAck(String tournamentId, boolean ok)
     {
         if (!awaitingAck || sentKey == null || tournamentId == null) return;
@@ -205,13 +190,11 @@ public final class GearReporter implements TournamentEventListener
         rateBackoff = RATE_MIN_MS;
     }
 
-    @Override
     public void onConnected()
     {
         forceAtMs = nowMs.getAsLong();
     }
 
-    @Override
     public void onTournamentError(String code, String message, String cmd)
     {
         if (!STATUS_CMD.equals(cmd)) return;
@@ -221,12 +204,12 @@ public final class GearReporter implements TournamentEventListener
         {
             case "RATE_LIMITED":
                 forceAtMs = now + rateBackoff + jitterMs();
-                rateBackoff = Math.min(rateBackoff * 2, RATE_MAX_MS);
+                rateBackoff = min(rateBackoff * 2, RATE_MAX_MS);
                 break;
             case "TOURNAMENT_GEAR_STALE":
                 service.status();
                 forceAtMs = now + staleBackoff;
-                staleBackoff = Math.min(staleBackoff * 2, STALE_MAX_MS);
+                staleBackoff = min(staleBackoff * 2, STALE_MAX_MS);
                 break;
             case "TOURNAMENT_NOT_REGISTERED":
                 forceAtMs = 0;
@@ -234,7 +217,7 @@ public final class GearReporter implements TournamentEventListener
                 break;
             default:
                 forceAtMs = now + errorBackoff;
-                errorBackoff = Math.min(errorBackoff * 2, ERROR_MAX_MS);
+                errorBackoff = min(errorBackoff * 2, ERROR_MAX_MS);
         }
     }
 }

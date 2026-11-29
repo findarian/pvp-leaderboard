@@ -25,8 +25,12 @@ import net.runelite.client.config.*;
 import net.runelite.client.util.Text;
 import static java.lang.System.*;
 import static java.util.concurrent.TimeUnit.*;
+import static java.lang.Math.*;
+import static com.pvp.leaderboard.util.NameUtils.*;
+import static com.pvp.leaderboard.util.JsonLenient.*;
 
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class FightMonitor
 {
     private final Client client;
@@ -165,27 +169,6 @@ public class FightMonitor
      *  fetch failed and left the persistent marker intact. */
     private volatile boolean mmrReplaying;
 
-    @Inject
-    public FightMonitor(
-        Client client,
-        PvPLeaderboardConfig config,
-        ConfigManager configManager,
-        ScheduledExecutorService scheduler,
-        ResultSender resultSender,
-        PvpApi pvpApi,
-        IdentitySvc identitySvc,
-        ProfileGate profileGate)
-    {
-        this.client = client;
-        this.config = config;
-        this.configManager = configManager;
-        this.scheduler = scheduler;
-        this.resultSender = resultSender;
-        this.pvpApi = pvpApi;
-        this.identitySvc = identitySvc;
-        this.profileGate = profileGate;
-    }
-
     /**
      * Initialize with RankOverlay for MMR change notifications.
      */
@@ -203,7 +186,7 @@ public class FightMonitor
     public synchronized void cancelPending()
     {
         stopped = true;
-        for (Future<?> f : pending) f.cancel(false);
+        for (var f : pending) f.cancel(false);
         pending.clear();
     }
 
@@ -212,7 +195,7 @@ public class FightMonitor
     {
         if (stopped) return;
         pending.removeIf(Future::isDone);
-        Future<?> f = scheduler.schedule(task, secs, SECONDS);
+        var f = scheduler.schedule(task, secs, SECONDS);
         if (f != null) pending.add(f);
     }
 
@@ -270,7 +253,7 @@ public class FightMonitor
             if (amt == 0 && mine) note(on.getName(), t);
             return;
         }
-        for (Player p : players()) if (p != null && p != self && p.getInteracting() == self) note(p.getName(), t);
+        for (var p : players()) if (p != null && p != self && p.getInteracting() == self) note(p.getName(), t);
     }
 
     /** A hit with {@code name} on tick {@code t}: extends its note when within {@code IDLE_TICKS} of the last, else
@@ -471,10 +454,10 @@ public class FightMonitor
     {
         var settled = new AtomicBoolean();
         return row -> {
-            BiConsumer<String, String> sink = streakSink;
+            var sink = streakSink;
             if (sink == null || !settled.compareAndSet(false, true)) return;
-            String bucket = nonBlank(JsonLenient.optString(row, "bucket", null), guessBucket);
-            String result = nonBlank(JsonLenient.optString(row, "result", null), guessResult);
+            String bucket = nonBlank(optString(row, "bucket", null), guessBucket);
+            String result = nonBlank(optString(row, "result", null), guessResult);
             try
             {
                 sink.accept(bucket, result);
@@ -533,7 +516,7 @@ public class FightMonitor
     {
         long now = currentTimeMillis();
         int fightCount = 0;
-        for (FightEntry fe : activeFights.values())
+        for (var fe : activeFights.values())
         {
             if (!fe.finalized) fightCount++;
         }
@@ -582,9 +565,7 @@ public class FightMonitor
 
         // Only reset global state if ALL fights are done
         if (activeFights.isEmpty())
-        {
             muteTicks = 2;
-        }
         // Recompute the cached in-combat flag — removing a FightEntry
         // can flip the gate to false (singles kill, last multi
         // opponent cleared, GC after fight-finalize).
@@ -599,18 +580,14 @@ public class FightMonitor
             energyOf();
             // Handle fight suppression ticks
             if (muteTicks > 0)
-            {
                 muteTicks--;
-            }
 
             // Per-opponent suppression: one tick less each; gone at zero.
             oppMuteUntil.replaceAll((name, ticks) -> ticks - 1);
             oppMuteUntil.values().removeIf(ticks -> ticks < 1);
 
             if (pendingDeathTick >= 0 && client.getTickCount() > until())
-            {
                 resolvePendingDeaths();
-            }
 
             // Refresh the LMS-arena presence cache BEFORE the GC pass so
             // the extended-retention decision below sees the current
@@ -654,7 +631,7 @@ public class FightMonitor
 
     private void reportOwnHit(String playerName)
     {
-        ObjIntConsumer<String> sink = combatSink;
+        var sink = combatSink;
         if (sink == null) return;
         try
         {
@@ -684,9 +661,7 @@ public class FightMonitor
             String hitName = hitPlayer.getName();
 
             if (hitPlayer != localPlayer && hitName != null && isOwnHitsplat(hitsplatType, isMine))
-            {
                 reportOwnHit(hitName);
-            }
 
             // Only process relevant damage hitsplat types
             if (amt > 0)
@@ -695,9 +670,7 @@ public class FightMonitor
                     || hitsplatType == HitsplatID.DAMAGE_OTHER
                     || hitsplatType == HitsplatID.POISON
                     || hitsplatType == HitsplatID.VENOM))
-                {
-                    return;
-                }
+                        return;
             }
 
             early(hitPlayer, localPlayer, hitsplatType, amt, isOwnHitsplat(hitsplatType, isMine));
@@ -728,9 +701,7 @@ public class FightMonitor
                 // whose getInteracting() is the local player counts as our
                 // attacker for combat-state purposes only.
                 if (isDamage && hasAttacker(localPlayer))
-                {
                     inboundHitMs = currentTimeMillis();
-                }
                 opponentName = findAttacker(localPlayer);
                 startNow = opponentName != null && isDamage;
             }
@@ -756,9 +727,7 @@ public class FightMonitor
                     boolean targetsUs = (Player) hitPlayer.getInteracting() == localPlayer;
 
                     if (isActiveOpponent || isTarget || targetsUs)
-                    {
                         opponentName = hitName;
-                    }
                 }
             }
 
@@ -774,11 +743,9 @@ public class FightMonitor
 
                 // Check if THIS opponent's fight is stale (no activity for 16+ ticks)
                 // If stale, remove only this opponent's fight entry so a fresh one is created
-                FightEntry existingFight = activeFights.get(opponentName);
+                var existingFight = activeFights.get(opponentName);
                 if (existingFight != null && hitPlayer != localPlayer && existingFight.isStale(tickNow, IDLE_TICKS))
-                {
                     activeFights.remove(opponentName);
-                }
 
                 touchFight(opponentName);
             }
@@ -786,7 +753,7 @@ public class FightMonitor
             // Add the damage to per-fight tracking in FightEntry
             if (opponentName != null && amt > 0)
             {
-                FightEntry fe = activeFights.get(opponentName);
+                var fe = activeFights.get(opponentName);
                 if (fe != null)
                 {
                     int currentTick = client.getTickCount();
@@ -795,9 +762,7 @@ public class FightMonitor
 
                     // Update combat timestamps for "hide rank out of combat" feature
                     if (rankOverlay != null)
-                    {
                         rankOverlay.updateSelfCombatTime();
-                    }
 
                     if (hitPlayer == localPlayer)
                     {
@@ -834,9 +799,7 @@ public class FightMonitor
 
             int eventTick = client.getTickCount();
             if (pendingDeathTick >= 0 && eventTick > until())
-            {
                 resolvePendingDeaths();
-            }
 
             if (player == localPlayer)
             {
@@ -863,7 +826,7 @@ public class FightMonitor
                 String name = player.getName();
                 if (name != null)
                 {
-                    FightEntry fe = activeFights.get(name);
+                    var fe = activeFights.get(name);
                     if (fe != null && !fe.finalized && fe.damageDealt.get() > 0
                         && deadOpponents.putIfAbsent(name, eventTick) == null)
                     {
@@ -886,10 +849,10 @@ public class FightMonitor
      *  ({@link #npcName}) when there is one; nothing without a tile. */
     void pvm(Player me)
     {
-        WorldPoint p = tileOf(me);
-        BiPredicate<String, JsonObject> s = socket;
+        var p = tileOf(me);
+        var s = socket;
         if (p == null || s == null) return;
-        JsonObject d = new JsonObject();
+        var d = new JsonObject();
         d.addProperty("world", client.getWorld());
         d.addProperty("x", p.getX());
         d.addProperty("y", p.getY());
@@ -903,14 +866,14 @@ public class FightMonitor
      *  {@code null}. */
     private String npcName(Player me)
     {
-        LocalPoint at = me.getLocalLocation();
-        WorldView wv = client.getTopLevelWorldView();
+        var at = me.getLocalLocation();
+        var wv = client.getTopLevelWorldView();
         Iterable<? extends NPC> npcs = wv == null || at == null ? null : wv.npcs();
         String best = null;
         int near = Integer.MAX_VALUE;
         if (npcs != null) for (NPC n : npcs)
         {
-            LocalPoint l = n.getLocalLocation();
+            var l = n.getLocalLocation();
             String name = n.getInteracting() == me && l != null ? name(n) : null;
             if (name != null && l.distanceTo(at) < near)
             {
@@ -948,8 +911,8 @@ public class FightMonitor
         int w = pendingDeathTick;
         for (String o : activeFights.keySet())
         {
-            if (localDied && localTick == pendingDeathTick) w = Math.max(w, flight(o, true));
-            if (Objects.equals(deadOpponents.get(o), pendingDeathTick)) w = Math.max(w, flight(o, false));
+            if (localDied && localTick == pendingDeathTick) w = max(w, flight(o, true));
+            if (Objects.equals(deadOpponents.get(o), pendingDeathTick)) w = max(w, flight(o, false));
         }
         return w;
     }
@@ -973,20 +936,20 @@ public class FightMonitor
         boolean died = localDied;
         int lt = localTick;
         String killer = deathKiller, other = otherKiller;
-        FightItems end = localEnd;
+        var end = localEnd;
         WorldPoint mine = localTile, gone = gonePoint;
         Map<String, Integer> opponents = new LinkedHashMap<>(deadOpponents);
         clearPendingDeaths();
 
         Set<String> tied = new HashSet<>();
-        for (Map.Entry<String, Integer> d : opponents.entrySet())
+        for (var d : opponents.entrySet())
         {
             String opponent = d.getKey();
             int t = d.getValue();
             if (died && (t == lt || (t > lt ? ended(opponent, true, t) : ended(opponent, false, lt))))
             {
                 tied.add(opponent);
-                FightEntry fe = activeFights.get(opponent);
+                var fe = activeFights.get(opponent);
                 if (fe != null && t != lt)
                 {
                     fe.itemsEnd = end;
@@ -1011,7 +974,7 @@ public class FightMonitor
         String opp = gone == null ? null : forfeitOpp();
         if (opp == null) return;
         Player me = client.getLocalPlayer();
-        WorldPoint at = me == null ? null : me.getWorldLocation();
+        var at = me == null ? null : me.getWorldLocation();
         if (at != null && at.distanceTo(gone) <= NEAR) endFightFor(opp, "win", "opponent_left");
         else done();
     }
@@ -1046,7 +1009,7 @@ public class FightMonitor
      *  {@code null} when there is none. A fight opens on the player's own damage, so it has always traded damage. */
     private String forfeitOpp()
     {
-        MatchSeries s = tourneyMatch.get();
+        var s = tourneyMatch.get();
         if (s == null || s.seriesId.equals(doneSeries)) return null;
         for (String name : activeFights.keySet())
         {
@@ -1058,15 +1021,15 @@ public class FightMonitor
     /** Whether {@code name} is one of the match opponent's names. */
     private static boolean listed(MatchSeries s, String name)
     {
-        String key = NameUtils.canonicalKey(name);
-        return s.outlineNames().stream().anyMatch(n -> key.equals(NameUtils.canonicalKey(n)));
+        String key = canonicalKey(name);
+        return s.outlineNames().stream().anyMatch(n -> key.equals(canonicalKey(n)));
     }
 
     /** True while the open match has no result, lists {@code name} as its opponent and the player is on a PvP Arena
      *  world: the Performance tracker keeps that fight whole. */
     public boolean holds(String name)
     {
-        MatchSeries s = tourneyMatch.get();
+        var s = tourneyMatch.get();
         return name != null && s != null && !s.seriesId.equals(doneSeries)
             && KitRouter.ARENA_WORLDS.contains(client.getWorld()) && listed(s, name);
     }
@@ -1074,7 +1037,7 @@ public class FightMonitor
     /** Marks the open match as having its result. */
     private void done()
     {
-        MatchSeries s = tourneyMatch.get();
+        var s = tourneyMatch.get();
         if (s != null) doneSeries = s.seriesId;
     }
 
@@ -1107,12 +1070,12 @@ public class FightMonitor
     {
         String opp = forfeitOpp();
         if (opp == null) return null;
-        FightEntry fe = activeFights.get(opp);
+        var fe = activeFights.get(opp);
         done();
         fe.finalized = true;
         Long taken = takenOf(opp), dealt = dealtOf(opp, fe);
-        JsonObject start = startOf(opp, fe);
-        Map<String, String> stats = perfOf(opp, "loss", tournamentBucketPin.getAsBoolean() ? "tournament" : null);
+        var start = startOf(opp, fe);
+        var stats = perfOf(opp, "loss", tournamentBucketPin.getAsBoolean() ? "tournament" : null);
         return finalizeLms(opp, client.getWorld(), fe, null, stats, taken, dealt, start);
     }
 
@@ -1145,7 +1108,7 @@ public class FightMonitor
     /** Ends the fight with {@code opponentName} with {@code result}; false when there is no open fight with them. */
     private boolean endFightFor(String opponentName, String result, String forfeit)
     {
-        FightEntry fe = activeFights.get(opponentName);
+        var fe = activeFights.get(opponentName);
         if (fe == null || fe.finalized) return false;
 
         if (opponentName.equals(forfeitOpp())) done();
@@ -1161,9 +1124,7 @@ public class FightMonitor
         // OR a fresh player attacker is interacting-with the local player.
         Player local = client.getLocalPlayer();
         if (shouldClear(!activeFights.isEmpty(), local != null && hasAttacker(local)))
-        {
             inboundHitMs = 0L;
-        }
         // Final recompute after all the kill-path mutations.
         syncInCombat();
         return true;
@@ -1216,7 +1177,7 @@ public class FightMonitor
      *  without a player or location. */
     private WorldPoint tileOf(Player p)
     {
-        LocalPoint lpnt = p == null ? null : p.getLocalLocation();
+        var lpnt = p == null ? null : p.getLocalLocation();
         return lpnt == null ? null : WorldPoint.fromLocalInstance(client, lpnt);
     }
 
@@ -1228,7 +1189,7 @@ public class FightMonitor
         boolean bountyHunter = false;
         try
         {
-            WorldPoint wp = selfPoint();
+            var wp = selfPoint();
             ffaPortal = isInFfa(wp);
             bountyHunter = isInBounty(wp);
         }
@@ -1289,14 +1250,12 @@ public class FightMonitor
             if (lp == null) return;
             String name = lp.getName();
             if (name != null && !name.trim().isEmpty())
-            {
                 lastSelfName = name;
-            }
             int world = client.getWorld();
             if (!PvpConsts.isLmsWorld(world)) return;
-            WorldView wv = client.getTopLevelWorldView();
+            var wv = client.getTopLevelWorldView();
             if (wv == null || !wv.isInstance()) return;
-            WorldPoint wp = selfPoint();
+            var wp = selfPoint();
             if (wp != null && PvpConsts.isInLmsArea(wp.getX(), wp.getY()))
             {
                 lmsSeenMs = currentTimeMillis();
@@ -1316,9 +1275,9 @@ public class FightMonitor
     {
         String best = null;
         long bestActivity = -1L;
-        for (Map.Entry<String, FightEntry> e : activeFights.entrySet())
+        for (var e : activeFights.entrySet())
         {
-            FightEntry fe = e.getValue();
+            var fe = e.getValue();
             if (fe.finalized) continue;
             boolean damageTraded = fe.damageDealt.get() > 0 || fe.damageReceived.get() > 0;
             if (!damageTraded) continue;
@@ -1362,10 +1321,8 @@ public class FightMonitor
             boolean inArea = isLmsRecent(lmsSeenMs, now);
             String oppName = (lmsWorld && inArea) ? findLmsOpp(now) : null;
             if (!shouldFreeze(lmsWorld, inArea, oppName != null))
-            {
                 return "plugin_disabled".equals(reason) ? null : handleQuit();
-            }
-            FightEntry fe = activeFights.get(oppName);
+            var fe = activeFights.get(oppName);
             if (fe == null || fe.finalized) return null;
             // Guard against double-submit across LOGIN_SCREEN + shutDown.
             fe.finalized = true;
@@ -1375,9 +1332,7 @@ public class FightMonitor
                 finalizeLms(oppName, lastLmsWorld, fe, normReason, null, takenOf(oppName), dealtOf(oppName, fe),
                     startOf(oppName, fe));
             if ("plugin_disabled".equals(normReason))
-            {
                 markWarning();
-            }
             return future;
         }
         catch (Exception e)
@@ -1450,9 +1405,7 @@ public class FightMonitor
             String endTsStr = configManager.getConfiguration(CONFIG_GROUP, LMS_END_KEY);
             if (opponent == null || opponent.trim().isEmpty()
                 || endTsStr == null || endTsStr.trim().isEmpty())
-            {
-                return;
-            }
+                    return;
 
             long endTs;
             try
@@ -1472,9 +1425,7 @@ public class FightMonitor
             // guard is reset on logout (resetFight), so a genuine
             // relog re-attempts if the prior login's fetch failed.
             if (mmrReplaying)
-            {
                 return;
-            }
             mmrReplaying = true;
 
             String selfName = lastSelfName != null ? lastSelfName : getLocalName();
@@ -1523,15 +1474,13 @@ public class FightMonitor
     {
         String selfName = lastSelfName;
         if (selfName == null)
-        {
             selfName = getLocalName();
-        }
         long endTs = currentTimeMillis() / 1000;
         String sb = getBookName(fe.startBook);
         var b = matchOf(selfName, opponentName, "loss", world, fe, taken, dealt, endTs, sb, sb)
             .clientUniqueId(identitySvc.getClientUniqueId())
             .itemsStart(start);
-        MatchResult match = (reason == null ? b.tournamentForfeit("logout").perf(stats) : b.lmsFreezeLogout(true).lmsFreezeReason(reason)).build();
+        var match = (reason == null ? b.tournamentForfeit("logout").perf(stats) : b.lmsFreezeLogout(true).lmsFreezeReason(reason)).build();
         // Persist the pending-MMR marker BEFORE the fire-and-forget submit:
         // the player is logging out / disabling the plugin, so this session
         // can't poll for the resulting delta. On the next login we replay
@@ -1557,13 +1506,13 @@ public class FightMonitor
         String startBook = getBookName(entry.startBook);
         String endSpellbook = getBookName(endSb);
         // Determine the bucket this fight will be classified as
-        RankBucket fb = determineBucket(world, entry.wasInMulti, startBook, endSpellbook, entry.wasInBounty);
+        var fb = determineBucket(world, entry.wasInMulti, startBook, endSpellbook, entry.wasInBounty);
         String fightBucket = RankBucket.key(fb);
         String style = tournamentBucketPin.getAsBoolean() ? "tournament" : fightBucket;
         Long taken = takenOf(opponentName), dealt = dealtOf(opponentName, entry);
-        JsonObject start = startOf(opponentName, entry);
+        var start = startOf(opponentName, entry);
         boolean won = "win".equals(result);
-        MatchResult.MatchResultBuilder match = matchOf(selfName, opponentName, result, world, entry, taken, dealt, endTs, startBook,
+        var match = matchOf(selfName, opponentName, result, world, entry, taken, dealt, endTs, startBook,
             endSpellbook)
             .ffaPortal(ffaPortal)
             .bountyHunter(entry.wasInBounty)
@@ -1575,14 +1524,14 @@ public class FightMonitor
             .tournamentForfeit(forfeit);
 
         lastBucket = fb;
-        Consumer<JsonObject> streakOutcome = streakResolver(style, result);
+        var streakOutcome = streakResolver(style, result);
 
         // Show the bucket label on the rating pop-up when the fight's bucket is
         // not the one the leaderboard shows; with auto-switch on, switch to it.
-        RankBucket currentBucket = config.rankBucket();
+        var currentBucket = config.rankBucket();
         // A running tournament pins the target to the Tournament bucket.
         boolean isPinned = tournamentBucketPin.getAsBoolean();
-        RankBucket target = resolveAutoSwitchTarget(fb, isPinned);
+        var target = resolveAutoSwitchTarget(fb, isPinned);
         boolean bucketInMmr = currentBucket != target;
         String apiBucket;
         if (config.autoSwitchBucket())
@@ -1617,9 +1566,7 @@ public class FightMonitor
             }
         }, scheduler).thenCompose(f -> f).thenAccept(success -> {
             if (Boolean.TRUE.equals(success))
-            {
                 scheduleLobbyGateRefresh();
-            }
             postFight.run();
         }).exceptionally(ex -> {
             postFight.run();
@@ -1657,9 +1604,7 @@ public class FightMonitor
             try
             {
                 if (profileGate.isLoggedIn())
-                {
                     profileGate.refresh();
-                }
             }
             catch (Exception e)
             {
@@ -1678,10 +1623,9 @@ public class FightMonitor
             try {
                 String selfName = getLocalName();
 
-                if (selfName != null) {
+                if (selfName != null)
                     retryTier(selfName, displayBucket, 3,
                         () -> rankOf(opponentName, endSec, true, pvpApi.peekV3Rank(selfName, style)));
-                }
                 retryTier(opponentName, displayBucket, 3,
                     () -> rankOf(opponentName, endSec, false, pvpApi.peekV3Rank(opponentName, style)));
             } catch (Exception e) {
@@ -1709,55 +1653,53 @@ public class FightMonitor
         // back to the name. 15 rows for multi-kills, bypassing the cache.
         String selfAcctSha = pvpApi.getSelfSha();
         pvpApi.getMatches(selfAcctSha, selfName, null, 15, true).thenAccept(response -> {
-            JsonArray matches = JsonLenient.optArray(response, "matches");
+            var matches = optArray(response, "matches");
 
             // Log first few matches for diagnostics
-            for (int i = 0; i < Math.min(matches.size(), 5); i++) {
+            for (int i = 0; i < min(matches.size(), 5); i++) {
                 if (!matches.get(i).isJsonObject()) continue;
-                JsonObject m = matches.get(i).getAsJsonObject();
-                JsonElement o = val(m, "opponent_id");
-                JsonElement w = val(m, "when");
+                var m = matches.get(i).getAsJsonObject();
+                var o = val(m, "opponent_id");
+                var w = val(m, "when");
                 String mOpp = o == null ? "?" : o.getAsString();
                 long mWhen = w == null ? 0 : w.getAsLong();
             }
 
-            for (JsonElement element : matches) {
+            for (var element : matches) {
                 if (!element.isJsonObject()) continue;
-                JsonObject match = element.getAsJsonObject();
-                JsonElement opp = val(match, "opponent_id");
+                var match = element.getAsJsonObject();
+                var opp = val(match, "opponent_id");
                 if (opp == null || !opp.getAsString().equalsIgnoreCase(opponentName)) continue;
-                JsonElement when = val(match, "when");
+                var when = val(match, "when");
                 long matchWhen = when == null ? 0 : when.getAsLong();
-                long timeDiff = Math.abs(matchWhen - submitEndTs);
+                long timeDiff = abs(matchWhen - submitEndTs);
                 if (timeDiff > 10) {
                     continue;
                 }
                 settleStreak(onRow, match);
                 tell(rowSink, match);
 
-                JsonElement delta = val(match, "v3_change");
+                var delta = val(match, "v3_change");
                 if (delta == null) {
                     return;
                 }
                 double mmrDelta = delta.getAsDouble();
-                JsonElement bucket = val(match, "bucket");
+                var bucket = val(match, "bucket");
                 String matchBucket = bucket == null ? "nh" : bucket.getAsString();
                 String bucketLabel = withBucket ? getBucketDisplayName(matchBucket) : null;
                 boolean portalCapped = PortalCap.isCapped(match);
 
                 if (rankOverlay != null) {
-                    if (portalCapped) {
+                    if (portalCapped)
                         rankOverlay.showCapped(bucketLabel);
-                    } else {
+                    else
                         rankOverlay.showMmrDelta(mmrDelta, bucketLabel);
-                    }
                 }
                 // Delta surfaced — let the caller finalize. The freeze-log login
                 // replay uses this to clear its persistent marker ONLY after a
                 // successful display.
-                if (onDisplayed != null) {
+                if (onDisplayed != null)
                     onDisplayed.run();
-                }
                 return;
             }
             retry.run();
@@ -1771,17 +1713,17 @@ public class FightMonitor
      *  leniency: a strict {@code getAsX} on the result still throws as before. */
     private static JsonElement val(JsonObject o, String key)
     {
-        JsonElement e = o.get(key);
+        var e = o.get(key);
         return e == null || e.isJsonNull() ? null : e;
     }
 
     /** The local player's own profile was just refreshed: tell the sink. */
     private void reportOwn(String playerName)
     {
-        Consumer<String> sink = profileRefreshSink;
+        var sink = profileRefreshSink;
         if (sink == null || playerName == null) return;
         String self = getLocalName();
-        if (self == null || !NameUtils.canonicalKey(self).equals(NameUtils.canonicalKey(playerName))) return;
+        if (self == null || !canonicalKey(self).equals(canonicalKey(playerName))) return;
         try
         {
             sink.accept(playerName);
@@ -1803,9 +1745,8 @@ public class FightMonitor
                 retry.run();
                 return;
             }
-            if (rankOverlay != null) {
+            if (rankOverlay != null)
                 rankOverlay.setApiRank(playerName, tier);
-            }
             onRefreshed.run();
             reportOwn(playerName);
         }).exceptionally(ex -> {
@@ -1842,9 +1783,7 @@ public class FightMonitor
         });
 
         if (!shardPresence.contains(opponentName))
-        {
             pvpApi.getShardRank(opponentName, "overall", false).whenComplete((rank, ex) -> shardPresence.add(opponentName));
-        }
     }
 
     // --- Helpers ---
@@ -1867,13 +1806,12 @@ public class FightMonitor
     private String findAttacker(Player localPlayer)
     {
         // Only return players we already have an active fight with
-        for (Player other : players()) {
+        for (var other : players()) {
             if (other == null || other == localPlayer) continue;
 
             String otherName = other.getName();
-            if (otherName != null && activeFights.containsKey(otherName)) {
+            if (otherName != null && activeFights.containsKey(otherName))
                 return otherName;
-            }
         }
         return null;
     }
@@ -1890,7 +1828,7 @@ public class FightMonitor
     private String recentOpp(Set<String> skip)
     {
         long best = -1L; String bestName = null;
-        for (Map.Entry<String, FightEntry> e : activeFights.entrySet())
+        for (var e : activeFights.entrySet())
         {
             long la = e.getValue().activityMs;
             if (la > best && !skip.contains(e.getKey())) { best = la; bestName = e.getKey(); }
@@ -1903,7 +1841,7 @@ public class FightMonitor
     {
         String killer = null;
         long bestDmg = 0L;
-        for (Map.Entry<String, FightEntry> e : activeFights.entrySet())
+        for (var e : activeFights.entrySet())
         {
             if (skip.contains(e.getKey())) continue;
             long dmgReceived = e.getValue().damageReceived.get();
@@ -1919,7 +1857,7 @@ public class FightMonitor
     /** The first player in the scene {@code test} accepts; {@code null} when none does. */
     private Player findPlayer(Predicate<Player> test)
     {
-        for (Player p : players())
+        for (var p : players())
         {
             if (test.test(p)) return p;
         }
@@ -1929,7 +1867,7 @@ public class FightMonitor
     /** The top-level world view's players, in the order the client's deprecated {@code getPlayers()} gave them. */
     private Iterable<? extends Player> players()
     {
-        WorldView wv = client.getTopLevelWorldView();
+        var wv = client.getTopLevelWorldView();
         return wv == null ? Collections.<Player>emptyList() : wv.players();
     }
 
@@ -2002,7 +1940,7 @@ public class FightMonitor
     private String getBucketDisplayName(String bucket)
     {
         if (bucket == null) return "NH";
-        for (RankBucket b : RankBucket.values())
+        for (var b : RankBucket.values())
         {
             if (RankBucket.key(b).equals(bucket.toLowerCase())) return b.toString();
         }

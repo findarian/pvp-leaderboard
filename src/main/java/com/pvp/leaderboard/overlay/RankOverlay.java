@@ -17,6 +17,7 @@ import net.runelite.api.*;
 import net.runelite.client.ui.overlay.*;
 import net.runelite.api.Point;
 import static java.lang.System.*;
+import static com.pvp.leaderboard.util.NameUtils.*;
 
 @Slf4j
 public class RankOverlay extends Overlay
@@ -169,10 +170,8 @@ public class RankOverlay extends Overlay
     public void setApiRank(String playerName, String rank)
     {
         if (playerName == null || playerName.trim().isEmpty() || rank == null || rank.trim().isEmpty())
-        {
             return;
-        }
-        String key = NameUtils.canonicalKey(playerName);
+        String key = canonicalKey(playerName);
         putShownRank(key, rank);
         // Track this as an API-set rank - persists until shard cache confirms with same rank
         apiSetRanks.put(key, rank);
@@ -207,7 +206,7 @@ public class RankOverlay extends Overlay
      *  text" is on; added to a text of the same member that still waits. */
     public synchronized void showGp(String from, long gp)
     {
-        for (MmrNotice n : noticeQueue)
+        for (var n : noticeQueue)
         {
             if (n.gp > 0 && Objects.equals(n.from, from))
             {
@@ -232,18 +231,14 @@ public class RankOverlay extends Overlay
     private synchronized void queueNotice(MmrNotice notification)
     {
         if (!on(notification))
-        {
             return;
-        }
 
         // Add to queue for sequential display
         noticeQueue.offer(notification);
 
         // If no notification is currently showing, start this one immediately
         if (shownNotice == null && noticeAtMs == 0L)
-        {
             startNotice();
-        }
     }
 
     /**
@@ -251,7 +246,7 @@ public class RankOverlay extends Overlay
      */
     private synchronized void startNotice()
     {
-        MmrNotice next = noticeQueue.poll();
+        var next = noticeQueue.poll();
         if (next != null)
         {
             shownNotice = next;
@@ -286,7 +281,6 @@ public class RankOverlay extends Overlay
      *  giving prompt feedback if a new failure appears mid-session. */
     private static final long ERROR_LOG_MS = 60_000L;
 
-    @Override
     public Dimension render(Graphics2D graphics)
     {
         // Catch-all guard: the rank overlay paints every frame at
@@ -330,9 +324,7 @@ public class RankOverlay extends Overlay
     private Dimension renderInner(Graphics2D graphics)
     {
         if (config == null || client == null)
-        {
             return new Dimension(0, 0);
-        }
 
         // Handle bucket config changes
         String currentBucket = RankBucket.key(config.rankBucket());
@@ -353,9 +345,7 @@ public class RankOverlay extends Overlay
         // Get local player
         Player localPlayer = client.getLocalPlayer();
         if (localPlayer == null)
-        {
             return new Dimension(0, 0);
-        }
 
         String localName = localPlayer.getName();
 
@@ -382,7 +372,7 @@ public class RankOverlay extends Overlay
         // head level 220 (just above the player name), above head 268. A
         // corrupted/missing persisted setting can return null; that draws
         // above the head like the default instead of throwing every frame.
-        RankPosition pos = config.rankPosition();
+        var pos = config.rankPosition();
         int heightOffset = pos == RankPosition.FEET ? 0
             : pos == RankPosition.HEAD ? 220 : 268;
 
@@ -391,11 +381,9 @@ public class RankOverlay extends Overlay
         // when there is a rank to show and ranks are shown.
         if (config.showOwnRank() && localName != null && showRanks)
         {
-            String cachedRank = shownRanks.get(NameUtils.canonicalKey(localName));
+            String cachedRank = shownRanks.get(canonicalKey(localName));
             if (cachedRank != null)
-            {
                 label(graphics, localPlayer, cachedRank, heightOffset);
-            }
         }
 
         // Render MMR change notification
@@ -405,9 +393,7 @@ public class RankOverlay extends Overlay
         // has loaded). Membership now comes from the snapshot/delta feed
         // (MemberCache); rank is resolved per name via shards below.
         if (config.enableWhitelistRanks() && memberCache.size() > 0)
-        {
             renderRanks(graphics, localPlayer, currentBucket, heightOffset);
-        }
 
         return new Dimension(0, 0);
     }
@@ -427,7 +413,7 @@ public class RankOverlay extends Overlay
     {
         String localName = localPlayer.getName();
 
-        for (Player player : scene.all())
+        for (var player : scene.all())
         {
             if (player == null || player == localPlayer) continue;
 
@@ -437,7 +423,7 @@ public class RankOverlay extends Overlay
             // Only show ranks for opted-in players (membership feed).
             if (!memberCache.isMember(playerName)) continue;
 
-            String nameKey = NameUtils.canonicalKey(playerName);
+            String nameKey = canonicalKey(playerName);
             // Rank resolved either from a prior fight (API-set) or a
             // previous scene shard lookup — both land in shownRanks.
             String displayRank = shownRanks.get(nameKey);
@@ -462,9 +448,7 @@ public class RankOverlay extends Overlay
             // miss must not escalate to the /user API.
             Long setAt = rankShownMs.get(nameKey);
             if (setAt == null || currentTimeMillis() - setAt >= PEER_RANK_MS)
-            {
                 fetchSceneRankIfNeeded(playerName, bucket, nameKey, false);
-            }
 
             label(graphics, player, displayRank, heightOffset);
         }
@@ -477,10 +461,8 @@ public class RankOverlay extends Overlay
     {
         Point head = player.getCanvasTextLocation(g, "", heightOffset);
         if (head != null)
-        {
             renderRank(g, rank, head.getX() + config.rankOffsetX(),
                 head.getY() - g.getFontMetrics().getAscent() - 2 + config.rankOffsetY(), Math.max(10, config.rankTextSize()));
-        }
     }
 
     /**
@@ -518,9 +500,7 @@ public class RankOverlay extends Overlay
         // render() wrapper would swallow that NPE.
         Long lastAttempt = shardTriedMs.get(nameKey);
         if (lastAttempt != null && now - lastAttempt < SHARD_GAP_MS || !shardBusy.add(nameKey))
-        {
             return;
-        }
         shardTriedMs.put(nameKey, now);
         // Re-arm the refresh cadence at ATTEMPT time, not on completion:
         // a lookup that fails or resolves nothing must still wait a full
@@ -599,16 +579,14 @@ public class RankOverlay extends Overlay
             return;
         }
         if (apiRank != null)
-        {
             apiSetRanks.remove(nameKey);
-        }
         putShownRank(nameKey, shardRank);
     }
 
     private void fetchSelf(String selfName)
     {
         String bucket = RankBucket.key(config.rankBucket());
-        String key = NameUtils.canonicalKey(selfName);
+        String key = canonicalKey(selfName);
 
         pvpApi.getTierFromProfile(selfName, bucket)
             .thenAccept(apiTier -> {
@@ -660,12 +638,10 @@ public class RankOverlay extends Overlay
     {
         String text = rankLabelText(fullRank);
         if (text.isEmpty())
-        {
             return;
-        }
 
         g.setFont(rankFont(size));
-        FontMetrics fm = g.getFontMetrics();
+        var fm = g.getFontMetrics();
         int centerX = x - fm.stringWidth(text) / 2;
         int baseY = y + fm.getAscent();
 
@@ -695,9 +671,7 @@ public class RankOverlay extends Overlay
             for (int dx = -r; dx <= r; dx++)
             {
                 if (dx != 0 || dy != 0)
-                {
                     g.drawString(text, x + dx, y + dy);
-                }
             }
         }
     }
@@ -781,16 +755,12 @@ public class RankOverlay extends Overlay
         // Get position above player
         Point headLoc = localPlayer.getCanvasTextLocation(g, "", localPlayer.getLogicalHeight() + 80);
         if (headLoc == null)
-        {
             return;
-        }
 
-        MmrNotice notification = shownNotice;
+        var notification = shownNotice;
         // Each text waits out its time unseen while its own setting is off.
         if (!on(notification))
-        {
             return;
-        }
 
         // Calculate fade progress
         float progress = (float) elapsed / durationMs;
@@ -804,7 +774,7 @@ public class RankOverlay extends Overlay
 
         // Render with black outline
         g.setFont(new Font(Font.DIALOG, Font.BOLD, Math.max(12, config.rankTextSize() + 2)));
-        FontMetrics fm = g.getFontMetrics();
+        var fm = g.getFontMetrics();
         int textW = fm.stringWidth(text);
         int centerX = headLoc.getX() - textW / 2 + config.mmrOffsetX();
         int drawY = headLoc.getY() - floatOffset + config.mmrOffsetY();

@@ -1,6 +1,7 @@
 package com.pvp.leaderboard.lobby;
 
 import java.util.*;
+import static java.util.Collections.*;
 
 /**
  * One row in the lobby roster. Server is source of truth; the panel
@@ -45,11 +46,11 @@ public final class LobbyMember
         this.playerId = playerId;
         this.name = name;
         this.styles = styles == null
-            ? Collections.unmodifiableSet(EnumSet.noneOf(Style.class))
-            : Collections.unmodifiableSet(EnumSet.copyOf(styles));
+            ? unmodifiableSet(EnumSet.noneOf(Style.class))
+            : unmodifiableSet(EnumSet.copyOf(styles));
         this.builds = builds == null
-            ? Collections.unmodifiableSet(EnumSet.noneOf(BuildType.class))
-            : Collections.unmodifiableSet(EnumSet.copyOf(builds));
+            ? unmodifiableSet(EnumSet.noneOf(BuildType.class))
+            : unmodifiableSet(EnumSet.copyOf(builds));
         this.peakRankIdx = peakRankIdx;
         this.region = region;
     }

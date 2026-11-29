@@ -84,7 +84,7 @@ public class VisualSwitch
 
     private void show(boolean visible)
     {
-        for (Overlay o : hidden)
+        for (var o : hidden)
         {
             if (visible) overlays.add(o);
             else overlays.remove(o);

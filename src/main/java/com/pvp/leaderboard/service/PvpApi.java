@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.service;
 
+import lombok.*;
 import com.google.gson.*;
 import com.pvp.leaderboard.*;
 import com.pvp.leaderboard.cache.*;
@@ -16,9 +17,13 @@ import lombok.extern.slf4j.*;
 import okhttp3.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
 import static java.lang.System.*;
+import static java.util.concurrent.CompletableFuture.*;
+import static com.pvp.leaderboard.util.RankUtils.*;
+import static com.pvp.leaderboard.util.NameUtils.*;
 
 @Slf4j
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class PvpApi
 {
     private static final String SHARD_URL = PvpConsts.SITE_URL + "/rank_idx";
@@ -48,7 +53,6 @@ public class PvpApi
     private final Map<String, UserStats> shardCache = Collections.synchronizedMap(
         new LinkedHashMap<>(128, 0.75f, true)
         {
-            @Override
             protected boolean removeEldestEntry(Map.Entry<String, UserStats> eldest)
             {
                 return size() > 512; // LRU cap
@@ -93,7 +97,7 @@ public class PvpApi
      */
     public void clearMisses(String playerName)
     {
-        absentUntil.remove(NameUtils.canonicalKey(playerName));
+        absentUntil.remove(canonicalKey(playerName));
     }
 
     // User profile caching, keyed by the canonical name (NameUtils handles the
@@ -124,14 +128,6 @@ public class PvpApi
     // private volatile long dmmWorldsCacheTimestamp = 0L;
     // private volatile boolean dmmWorldsFetchInProgress = false;
 
-    @Inject
-    public PvpApi(OkHttpClient okHttpClient, Gson gson, IdentitySvc identitySvc)
-    {
-        this.okHttpClient = okHttpClient;
-        this.gson = gson;
-        this.identitySvc = identitySvc;
-    }
-
     /** A builder for the API route {@code path}. */
     private static HttpUrl.Builder api(String path)
     {
@@ -144,14 +140,10 @@ public class PvpApi
     {
         var b = new Request.Builder().url(url).get();
         if (force)
-        {
             b.cacheControl(CacheControl.FORCE_NETWORK);
-        }
         String id = identitySvc != null ? identitySvc.getClientUniqueId() : null;
         if (id != null && !id.isEmpty())
-        {
             b.addHeader("X-Client-Unique-Id", id);
-        }
         return b.build();
     }
 
@@ -160,7 +152,7 @@ public class PvpApi
      *  stale copy"); true when it did. */
     private static boolean serve(Map<String, UserStats> cache, String key, long ttl, CompletableFuture<JsonObject> future)
     {
-        UserStats c = cache.get(key);
+        var c = cache.get(key);
         return c != null && currentTimeMillis() - c.getTimestamp() <= ttl && future.complete(c.getStats().deepCopy());
     }
 
@@ -182,31 +174,23 @@ public class PvpApi
         String key = (acct ? "matches:acct:" : "matches:") + id + ":" + limit;
         CompletableFuture<JsonObject> future = new CompletableFuture<>();
         if (!bypassCache && first && serve(matchesCache, key, MINUTE_MS, future))
-        {
             return future;
-        }
-        HttpUrl.Builder b = api("/matches")
+        var b = api("/matches")
             .addQueryParameter(acct ? "acct" : "player_id", id)
             .addQueryParameter("limit", String.valueOf(limit));
         if (!first)
-        {
             b.addQueryParameter("next_token", nextToken);
-        }
         HttpUrl url = b.build();
 
         enqueue(req(url, bypassCache), new Callback()
         {
-            @Override
             public void onFailure(Call call, IOException e)
             {
                 // Try serving the stale first page if there is one
                 if (!first || !serve(matchesCache, key, Long.MAX_VALUE, future))
-                {
                     future.completeExceptionally(e);
-                }
             }
 
-            @Override
             public void onResponse(Call call, Response response)
             {
                 try (Response res = response)
@@ -214,9 +198,7 @@ public class PvpApi
                     if (!res.isSuccessful())
                     {
                         if (!first || !serve(matchesCache, key, Long.MAX_VALUE, future))
-                        {
                             future.completeExceptionally(new IOException("API call failed with status: " + res.code()));
-                        }
                         return;
                     }
                     String body;
@@ -229,11 +211,9 @@ public class PvpApi
                         future.complete(new JsonObject());
                         return;
                     }
-                    JsonObject json = gson.fromJson(body, JsonObject.class);
+                    var json = gson.fromJson(body, JsonObject.class);
                     if (first)
-                    {
                         matchesCache.put(key, new UserStats(json.deepCopy(), currentTimeMillis()));
-                    }
                     future.complete(json);
                 }
                 catch (JsonSyntaxException e)
@@ -331,9 +311,7 @@ public class PvpApi
     public CompletableFuture<JsonObject> getTournamentStandings(String tournamentId)
     {
         if (tournamentId == null || tournamentId.trim().isEmpty())
-        {
-            return CompletableFuture.failedFuture(new IOException("no tournament id"));
-        }
+            return failedFuture(new IOException("no tournament id"));
         return apiGet(api("/tournament/standings").addQueryParameter("tournament_id", tournamentId.trim()).build());
     }
 
@@ -344,24 +322,20 @@ public class PvpApi
     {
         var b = new Request.Builder().url(PvpConsts.SITE_URL + "/live/tfs/" + tid + ".json").header("User-Agent", PvpConsts.USER_AGENT).get();
         if (etag != null)
-        {
             b.header("If-None-Match", etag);
-        }
         CompletableFuture<Feed> future = new CompletableFuture<>();
         enqueue(b.build(), new Callback()
         {
-            @Override
             public void onFailure(Call call, IOException e)
             {
                 future.complete(null);
             }
 
-            @Override
             public void onResponse(Call call, Response response)
             {
                 try (Response res = response)
                 {
-                    JsonObject json = res.code() == 200 ? gson.fromJson(res.body().string(), JsonObject.class) : null;
+                    var json = res.code() == 200 ? gson.fromJson(res.body().string(), JsonObject.class) : null;
                     future.complete(json == null ? null : new Feed(json, res.header("ETag")));
                 }
                 catch (Exception e)
@@ -374,16 +348,12 @@ public class PvpApi
     }
 
     /** A file and its ETag. */
+    @RequiredArgsConstructor
     public static final class Feed
     {
         public final JsonObject json;
         public final String etag;
 
-        public Feed(JsonObject json, String etag)
-        {
-            this.json = json;
-            this.etag = etag;
-        }
     }
 
     /** One GET of an API route with the client identifier: the JSON body on success, a failure otherwise. */
@@ -392,13 +362,11 @@ public class PvpApi
         CompletableFuture<JsonObject> future = new CompletableFuture<>();
         enqueue(req(url, false), new Callback()
         {
-            @Override
             public void onFailure(Call call, IOException e)
             {
                 future.completeExceptionally(e);
             }
 
-            @Override
             public void onResponse(Call call, Response response)
             {
                 try (Response res = response)
@@ -408,7 +376,7 @@ public class PvpApi
                         future.completeExceptionally(new IOException("API call failed with status: " + res.code()));
                         return;
                     }
-                    JsonObject json = gson.fromJson(res.body().string(), JsonObject.class);
+                    var json = gson.fromJson(res.body().string(), JsonObject.class);
                     future.complete(json == null ? new JsonObject() : json);
                 }
                 catch (JsonSyntaxException | IOException e)
@@ -425,12 +393,10 @@ public class PvpApi
     public CompletableFuture<String> getCardTier(String playerName)
     {
         if (playerName == null || playerName.trim().isEmpty())
-        {
-            return CompletableFuture.completedFuture(null);
-        }
+            return completedFuture(null);
         return shardTier(playerName, "tournament")
-            .thenCompose(t -> t != null ? CompletableFuture.completedFuture(t) : shardTier(playerName, "nh"))
-            .thenCompose(t -> t != null ? CompletableFuture.completedFuture(t) : getLobbyRank(playerName, "tournament"));
+            .thenCompose(t -> t != null ? completedFuture(t) : shardTier(playerName, "nh"))
+            .thenCompose(t -> t != null ? completedFuture(t) : getLobbyRank(playerName, "tournament"));
     }
 
     private CompletableFuture<String> shardTier(String playerName, String bucket)
@@ -447,15 +413,15 @@ public class PvpApi
      *  already make. The entry's timestamp tells a caller whether it changed. */
     public UserStats peekProfile(String playerName)
     {
-        return playerName == null ? null : statsCache.get(NameUtils.canonicalKey(playerName));
+        return playerName == null ? null : statsCache.get(canonicalKey(playerName));
     }
 
     /** The new rating system's division of {@code bucket} ("Adamant 2", "3rd Age"; a blank bucket is Overall) in the
      *  cached {@code /user} profile, never fetched; null without one. */
     public String peekV3Rank(String playerName, String bucket)
     {
-        UserStats cached = peekProfile(playerName);
-        return RankUtils.division(RankUtils.card(cached == null ? null : cached.getStats(), bucketPath(bucket)));
+        var cached = peekProfile(playerName);
+        return division(card(cached == null ? null : cached.getStats(), bucketPath(bucket)));
     }
 
     /**
@@ -466,11 +432,9 @@ public class PvpApi
     public CompletableFuture<JsonObject> getProfile(String playerName, boolean forceRefresh)
     {
         CompletableFuture<JsonObject> future = new CompletableFuture<>();
-        String key = NameUtils.canonicalKey(playerName);
+        String key = canonicalKey(playerName);
         if (!forceRefresh && serve(statsCache, key, MINUTE_MS, future))
-        {
             return future;
-        }
 
         // Throttle backoff. Checked after the positive-cache read above
         // so a warm entry still serves — the goal is to stop new
@@ -483,26 +447,20 @@ public class PvpApi
         if (currentTimeMillis() < blockedUntil)
         {
             if (!serve(statsCache, key, Long.MAX_VALUE, future))
-            {
                 future.completeExceptionally(new IOException(
                     "user API backing off for " + (blockedUntil - currentTimeMillis()) + "ms"));
-            }
             return future;
         }
 
         enqueue(req(api("/user").addQueryParameter("player_id", playerName)
             .addQueryParameter("include_world_rank", "1").build(), forceRefresh), new Callback()
         {
-            @Override
             public void onFailure(Call call, IOException e)
             {
                 if (!serve(statsCache, key, Long.MAX_VALUE, future))
-                {
                     future.completeExceptionally(e);
-                }
             }
 
-            @Override
             public void onResponse(Call call, Response response)
             {
                 try (Response res = response)
@@ -533,12 +491,10 @@ public class PvpApi
                         // Windows cache file locking issue - request succeeded but cache failed
                         // Try to serve stale cache if available
                         if (!serve(statsCache, key, Long.MAX_VALUE, future))
-                        {
                             future.complete(null);
-                        }
                         return;
                     }
-                    JsonObject json = gson.fromJson(body, JsonObject.class);
+                    var json = gson.fromJson(body, JsonObject.class);
 
                     // Detect soft 404: API returns 200 with {"message": "player not found"}
                     if (json.has("message") && !json.has("player_id") && !json.has("player_name") && !json.has("mmr"))
@@ -568,7 +524,7 @@ public class PvpApi
      */
     public CompletableFuture<String> getTierFromProfile(String playerName, String bucket)
     {
-        UserStats cached = statsCache.get(NameUtils.canonicalKey(playerName));
+        var cached = statsCache.get(canonicalKey(playerName));
         return getProfile(playerName, true)
             .thenApply(p -> tier(p != null ? p : cached != null ? cached.getStats() : null, bucket));
     }
@@ -583,27 +539,21 @@ public class PvpApi
     public CompletableFuture<String> getLobbyRank(String playerName, String bucket)
     {
         if (playerName == null || playerName.trim().isEmpty())
-        {
-            return CompletableFuture.completedFuture(null);
-        }
-        String key = NameUtils.canonicalKey(playerName);
+            return completedFuture(null);
+        String key = canonicalKey(playerName);
         String b = bucketPath(bucket);
-        UserStats c = statsCache.get(key);
+        var c = statsCache.get(key);
         String cached = c != null ? tier(c.getStats(), b) : null;
         if (cached != null)
-        {
-            return CompletableFuture.completedFuture(cached);
-        }
+            return completedFuture(cached);
         String lookupKey = key + ":" + b;
         // Checked before the fetch below starts, so a second caller never issues one.
-        CompletableFuture<String> existing = rankLookups.get(lookupKey);
+        var existing = rankLookups.get(lookupKey);
         if (existing != null)
-        {
             return existing;
-        }
-        CompletableFuture<String> future = getProfile(playerName, false).thenApply(p -> tier(p, b));
+        var future = getProfile(playerName, false).thenApply(p -> tier(p, b));
         future.whenComplete((result, ex) -> rankLookups.remove(lookupKey, future));
-        CompletableFuture<String> raced = rankLookups.putIfAbsent(lookupKey, future);
+        var raced = rankLookups.putIfAbsent(lookupKey, future);
         return raced != null ? raced : future;
     }
 
@@ -611,8 +561,8 @@ public class PvpApi
      *  card; null without either. */
     private static String tier(JsonObject profile, String bucket)
     {
-        String t = RankUtils.division(RankUtils.card(profile, bucket));
-        return t != null ? t : RankUtils.division(RankUtils.card(profile, "overall"));
+        String t = division(card(profile, bucket));
+        return t != null ? t : division(card(profile, "overall"));
     }
 
     /** A bucket's key in URLs and profiles: trimmed and lower case; null or blank is "overall". */
@@ -657,14 +607,12 @@ public class PvpApi
     public CompletableFuture<ShardRank> getShardRank(String playerName, String bucket, boolean bypassCache)
     {
         if (playerName == null || playerName.trim().isEmpty())
-        {
-            return CompletableFuture.completedFuture(null);
-        }
+            return completedFuture(null);
 
         // 1. Canonicalize Name and bucket (normalize spaces for consistency;
         // NameUtils also maps nameplate   separators to regular spaces
         // so scene names match the backend-canonical shard keys).
-        String name = NameUtils.canonicalKey(playerName);
+        String name = canonicalKey(playerName);
         String b = bucketPath(bucket);
 
         // Dedupe key includes the bypass flag so a passive cached
@@ -674,11 +622,9 @@ public class PvpApi
         // network result anyway.
         String lookupKey = name + ":" + b + (bypassCache ? ":bypass" : "");
         CompletableFuture<ShardRank> future = new CompletableFuture<>();
-        CompletableFuture<ShardRank> running = busyLookups.putIfAbsent(lookupKey, future);
+        var running = busyLookups.putIfAbsent(lookupKey, future);
         if (running != null)
-        {
             return running;
-        }
         // We own this lookup - make sure to clean up when done
         future.whenComplete((result, ex) -> busyLookups.remove(lookupKey, future));
 
@@ -706,21 +652,19 @@ public class PvpApi
                 .thenAccept(shard -> {
                     // 4. Look for the name in name_rank_info_map; no shard or
                     // no entry marks the player missing (1 hour)
-                    JsonObject names = shard == null ? null : shard.getAsJsonObject("name_rank_info_map");
+                    var names = shard == null ? null : shard.getAsJsonObject("name_rank_info_map");
                     if (names == null || !names.has(name))
                     {
                         absentUntil.put(name, currentTimeMillis() + HOUR_MS);
                         future.complete(null);
                         return;
                     }
-                    JsonObject entry = names.getAsJsonObject(name);
+                    var entry = names.getAsJsonObject(name);
                     // Scenario B: Redirect — propagate bypass through the
                     // SHA → shard step so a "fresh data please" call doesn't
                     // half-bypass and pick up a stale account_rank_info_map.
                     if (entry.has("redirect"))
-                    {
                         redirect(entry.get("redirect").getAsString(), b, 0, bypassCache, future);
-                    }
                     else
                     {
                         // Scenario A: Direct Hit
@@ -754,22 +698,20 @@ public class PvpApi
         // for redirect chains so an explicit refresh reads fresh at every hop.
         getShard(SHARD_URL + "/" + bucket + "/" + sha.substring(0, 3) + ".json", bypassCache)
             .thenAccept(shard -> {
-                JsonObject accounts = shard == null ? null : shard.getAsJsonObject("account_rank_info_map");
+                var accounts = shard == null ? null : shard.getAsJsonObject("account_rank_info_map");
                 if (accounts == null || !accounts.has(sha))
                 {
                     future.complete(null);
                     return;
                 }
-                JsonObject entry = accounts.getAsJsonObject(sha);
+                var entry = accounts.getAsJsonObject(sha);
                 if (entry.has("redirect"))
                 {
                     // Chained redirect
                     redirect(entry.get("redirect").getAsString(), bucket, depth + 1, bypassCache, future);
                 }
                 else
-                {
                     future.complete(parseRank(entry));
-                }
             })
             .exceptionally(ex -> {
                 future.complete(null);
@@ -781,8 +723,8 @@ public class PvpApi
      *  not positive); null without a division. */
     private static ShardRank parseRank(JsonObject o)
     {
-        JsonObject v3 = optObject(o, "v3");
-        String division = RankUtils.division(v3);
+        var v3 = optObject(o, "v3");
+        String division = division(v3);
         return division == null ? null : new ShardRank(division, Math.max(optInt(v3, "index", 0), 0));
     }
 
@@ -830,11 +772,9 @@ public class PvpApi
         // payload that might be up to ttlMs stale.
         if (!bypassCache)
         {
-            UserStats cached = cache.get(url);
+            var cached = cache.get(url);
             if (cached != null && now - cached.getTimestamp() < ttlMs)
-            {
-                return CompletableFuture.completedFuture(cached.getStats());
-            }
+                return completedFuture(cached.getStats());
         }
 
         // 2. Check Negative Cache (Fail Until). Still honoured even
@@ -843,9 +783,7 @@ public class PvpApi
         // refresh shouldn't be a thundering-herd vector.
         Long failAt = failUntil.get(url);
         if (failAt != null && now < failAt)
-        {
-            return CompletableFuture.completedFuture(null);
-        }
+            return completedFuture(null);
 
         // 3. Join an in-flight fetch for this URL if one exists. A
         // bypassing caller may join too: the request it would join is
@@ -853,11 +791,9 @@ public class PvpApi
         // fresh as one this caller issued itself. See
         // {@link #jsonFetches} for why this matters at scale.
         CompletableFuture<JsonObject> future = new CompletableFuture<>();
-        CompletableFuture<JsonObject> alreadyRunning = jsonFetches.putIfAbsent(url, future);
+        var alreadyRunning = jsonFetches.putIfAbsent(url, future);
         if (alreadyRunning != null)
-        {
             return alreadyRunning;
-        }
         // The owner gets a future that only settles once the in-flight
         // entry has been cleared, so a caller acting on the result can
         // immediately issue a follow-up fetch without racing our cleanup.
@@ -867,14 +803,12 @@ public class PvpApi
         // 4. Download
         enqueue(new Request.Builder().url(url).get().build(), new Callback()
         {
-            @Override
             public void onFailure(Call call, IOException e)
             {
                 failUntil.put(url, currentTimeMillis() + MINUTE_MS);
                 future.completeExceptionally(e);
             }
 
-            @Override
             public void onResponse(Call call, Response response)
             {
                 try (Response res = response)
@@ -894,11 +828,11 @@ public class PvpApi
                     {
                         // Windows cache file locking issue - request succeeded but cache failed
                         // Try to serve stale cache if available
-                        UserStats stale = cache.get(url);
+                        var stale = cache.get(url);
                         future.complete(stale != null ? stale.getStats() : null);
                         return;
                     }
-                    JsonObject json = gson.fromJson(body, JsonObject.class);
+                    var json = gson.fromJson(body, JsonObject.class);
                     cache.put(url, new UserStats(json, currentTimeMillis()));
                     failUntil.remove(url);
                     future.complete(json);

@@ -5,6 +5,8 @@ import com.pvp.leaderboard.util.*;
 import java.util.*;
 import java.util.regex.Pattern;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.lang.Math.*;
+import static com.pvp.leaderboard.util.NameUtils.*;
 
 /** The views' list: the local fights and the grabbed rows as one, newest first. A row is the closest local fight
  *  against the same opponent, played as the same name, that ended within 10 s of it; that fight keeps its values and
@@ -21,21 +23,21 @@ final class FightMerge
     static List<FightLog.Fight> merge(List<FightLog.Fight> local, List<FightLog.Fight> grabbed)
     {
         Map<String, List<FightLog.Fight>> byOpponent = new HashMap<>();
-        for (FightLog.Fight l : local) byOpponent.computeIfAbsent(NameUtils.canonicalKey(l.opponent), k -> new ArrayList<>()).add(l);
+        for (var l : local) byOpponent.computeIfAbsent(canonicalKey(l.opponent), k -> new ArrayList<>()).add(l);
         Map<FightLog.Fight, FightLog.Fight> joined = new IdentityHashMap<>();
         List<FightLog.Fight> out = new ArrayList<>();
-        for (FightLog.Fight g : grabbed)
+        for (var g : grabbed)
         {
             FightLog.Fight best = null;
-            for (FightLog.Fight l : byOpponent.getOrDefault(NameUtils.canonicalKey(g.opponent), Collections.emptyList()))
+            for (var l : byOpponent.getOrDefault(canonicalKey(g.opponent), Collections.emptyList()))
             {
                 if (!joined.containsKey(l) && same(l, g)
-                    && (best == null || Math.abs(l.endSec - g.endSec) < Math.abs(best.endSec - g.endSec))) best = l;
+                    && (best == null || abs(l.endSec - g.endSec) < abs(best.endSec - g.endSec))) best = l;
             }
             if (best == null) out.add(g);
             else joined.put(best, join(best, g));
         }
-        for (FightLog.Fight l : local) out.add(joined.getOrDefault(l, l));
+        for (var l : local) out.add(joined.getOrDefault(l, l));
         out.sort((a, b) -> Long.compare(b.endSec, a.endSec));
         return out;
     }
@@ -43,13 +45,13 @@ final class FightMerge
     /** Whether the grabbed row {@code g} is the local fight {@code l}. */
     static boolean same(FightLog.Fight l, FightLog.Fight g)
     {
-        return Math.abs(l.endSec - g.endSec) <= 10 && NameUtils.canonicalKey(l.opponent).equals(NameUtils.canonicalKey(g.opponent))
-            && (l.self.isEmpty() || NameUtils.canonicalKey(l.self).equals(NameUtils.canonicalKey(g.self)));
+        return abs(l.endSec - g.endSec) <= 10 && canonicalKey(l.opponent).equals(canonicalKey(g.opponent))
+            && (l.self.isEmpty() || canonicalKey(l.self).equals(canonicalKey(g.self)));
     }
 
     private static FightLog.Fight join(FightLog.Fight l, FightLog.Fight g)
     {
-        FightLog.Fight m = new FightLog.Fight(l.endSec, l.opponent, l.result, l.world, l.mine.clone(), l.theirs.clone());
+        var m = new FightLog.Fight(l.endSec, l.opponent, l.result, l.world, l.mine.clone(), l.theirs.clone());
         boolean synced = g.marks.contains("s");
         m.self = or(l.self, g.self);
         m.style = or(g.style, l.style);

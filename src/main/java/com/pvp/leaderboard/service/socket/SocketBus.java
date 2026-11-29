@@ -66,7 +66,7 @@ public final class SocketBus
             subs = listeners.get(cmd);
         }
         if (subs == null) return;
-        for (Consumer<JsonObject> s : subs)
+        for (var s : subs)
         {
             try
             {

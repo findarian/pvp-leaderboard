@@ -43,7 +43,7 @@ public final class GearMatcher
         if (pouchChecked && kit.pouchKnown) collect(kit.pouch, units, noted);
 
         Map<String, Group> groups = new LinkedHashMap<>();
-        for (GearItem item : set.items)
+        for (var item : set.items)
         {
             boolean exact = GearSet.VARIANTS_EXACT.equals(set.variantsFor(item));
             Set<Integer> keys = new TreeSet<>();
@@ -53,14 +53,14 @@ public final class GearMatcher
         }
 
         Map<Integer, Long> remaining = new LinkedHashMap<>();
-        for (Map.Entry<Integer, Units> e : units.entrySet()) remaining.put(e.getKey(), e.getValue().qty);
+        for (var e : units.entrySet()) remaining.put(e.getKey(), e.getValue().qty);
         for (boolean exact : new boolean[]{true, false})
         {
             for (Group g : groups.values()) if (g.exact == exact) take(g, remaining);
         }
 
         List<GearDiff.Row> standalone = new ArrayList<>();
-        for (Map.Entry<Integer, Long> e : remaining.entrySet())
+        for (var e : remaining.entrySet())
         {
             long left = e.getValue();
             if (left <= 0) continue;
@@ -84,17 +84,15 @@ public final class GearMatcher
             else if (row.isExtra()) extra.add(row);
         }
         extra.addAll(standalone);
-        for (Map.Entry<Integer, Units> e : noted.entrySet())
-        {
+        for (var e : noted.entrySet())
             extra.add(new GearDiff.Row(e.getKey(), e.getValue().name, 0, clamp(e.getValue().qty), e.getValue().stackable, true, null));
-        }
         boolean pouchUnknown = pouchChecked && kit.hasRunePouch() && !kit.pouchKnown;
         return new GearDiff(set.build, kitBuild, buildOk, set.spellbook, kit.spellbook, spellbookOk, missing, extra, pouchUnknown);
     }
 
     private boolean listsRunes(GearSet set)
     {
-        for (GearItem item : set.items)
+        for (var item : set.items)
         {
             for (int id : item.ids())
             {
@@ -106,7 +104,7 @@ public final class GearMatcher
 
     private void take(Group g, Map<Integer, Long> remaining)
     {
-        for (Map.Entry<Integer, Long> e : remaining.entrySet())
+        for (var e : remaining.entrySet())
         {
             if (g.have >= g.need) return;
             if (e.getValue() <= 0 || !holds(g, e.getKey())) continue;
@@ -132,10 +130,10 @@ public final class GearMatcher
 
     private static void collect(List<GearItem> items, Map<Integer, Units> units, Map<Integer, Units> noted)
     {
-        for (GearItem i : items)
+        for (var i : items)
         {
             if (i == null || i.id <= 0 || i.qty <= 0) continue;
-            Map<Integer, Units> into = i.noted ? noted : units;
+            var into = i.noted ? noted : units;
             into.computeIfAbsent(i.id, k -> new Units(i.name, i.stackable)).qty += i.qty;
         }
     }

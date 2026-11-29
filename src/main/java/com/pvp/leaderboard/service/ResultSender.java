@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.service;
 
+import lombok.*;
 import com.google.gson.*;
 import com.pvp.leaderboard.*;
 import java.io.*;
@@ -11,9 +12,9 @@ import javax.crypto.*;
 import javax.crypto.spec.*;
 import javax.inject.*;
 import net.runelite.api.coords.*;
-import net.runelite.client.*;
 import okhttp3.*;
 
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class ResultSender
 {
     private static final String API_URL = PvpConsts.API_BASE_URL + "/matchresult";
@@ -24,22 +25,6 @@ public class ResultSender
 
     private final OkHttpClient httpClient;
     private final Gson gson;
-
-    @Inject
-    public ResultSender(OkHttpClient httpClient, Gson gson)
-    {
-        this.httpClient = httpClient;
-        this.gson = gson;
-    }
-
-    // Fallback constructor for tests: use RuneLite injector (no fresh clients)
-    public ResultSender()
-    {
-        this(
-            RuneLite.getInjector().getInstance(OkHttpClient.class),
-            RuneLite.getInjector().getInstance(Gson.class)
-        );
-    }
 
     /**
      * Validates a RuneScape username format.
@@ -89,9 +74,7 @@ public class ResultSender
         body.addProperty("plugin_version", PvpConsts.VERSION);
         body.addProperty("damage_to_opponent", match.getDamageToOpponent());
         if (match.getDamageFromOpponent() != null)
-        {
             body.addProperty("damage_from_opponent", match.getDamageFromOpponent());
-        }
 
         // Optional trailing LMS freeze-log fields — omitted entirely for
         // normal fights so the common-case payload is unchanged.
@@ -100,30 +83,20 @@ public class ResultSender
             body.addProperty("lms_freeze_logout", true);
             String reason = match.getLmsFreezeReason();
             if (reason != null && !reason.trim().isEmpty())
-            {
                 body.addProperty("lms_freeze_reason", reason);
-            }
         }
 
         if (match.isFfaPortal())
-        {
             body.addProperty("ffa_portal", true);
-        }
 
         if (match.isBountyHunter())
-        {
             body.addProperty("bounty_hunter", true);
-        }
 
         if (match.getTournamentForfeit() != null)
-        {
             body.addProperty("tournament_forfeit", match.getTournamentForfeit());
-        }
 
         if (match.isColdStart())
-        {
             body.addProperty("cold_start", true);
-        }
 
         tile(body, "death", match.getDeathTile());
         tile(body, "killer", match.getKillerTile());
@@ -131,9 +104,7 @@ public class ResultSender
         if (match.getItemsEnd() != null) body.add("items_end", match.getItemsEnd());
 
         if (match.getPerf() != null)
-        {
             match.getPerf().forEach(body::addProperty);
-        }
 
         return gson.toJson(body);
     }
@@ -175,13 +146,11 @@ public class ResultSender
 
         httpClient.newCall(request).enqueue(new Callback()
         {
-            @Override
             public void onFailure(Call call, IOException e)
             {
                 future.complete(false);
             }
 
-            @Override
             public void onResponse(Call call, Response response) throws IOException
             {
                 try (Response res = response)

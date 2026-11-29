@@ -28,16 +28,15 @@ public final class TfsGateOverlay extends Overlay
         setLayer(OverlayLayer.ABOVE_WIDGETS);
     }
 
-    @Override
     public Dimension render(Graphics2D g)
     {
         boolean all = watch.depositing();
-        Map<Integer, Integer> marked = watch.marked();
+        var marked = watch.marked();
         if (!all && marked.isEmpty()) return null;
         for (int id : ITEMS)
         {
             Map<Integer, Integer> left = new HashMap<>(marked);
-            for (Widget slot : KitReader.slotsOf(client.getWidget(id)))
+            for (var slot : KitReader.slotsOf(client.getWidget(id)))
             {
                 Widget w = KitReader.itemWidget(slot, 0);
                 if (all || w != null && left.merge(w.getItemId(), -1, Integer::sum) >= 0) box(g, w);

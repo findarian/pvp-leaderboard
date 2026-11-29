@@ -1,4 +1,5 @@
 package com.pvp.leaderboard.lobby;
+import lombok.*;
 
 /**
  * Fight styles the lobby supports.
@@ -14,6 +15,7 @@ package com.pvp.leaderboard.lobby;
  * rendering code accesses {@code style.label} directly, and switching
  * to a getter would buy nothing but verbosity at call sites.
  */
+@RequiredArgsConstructor
 public enum Style
 {
     NH("NH"),
@@ -23,8 +25,4 @@ public enum Style
 
     public final String label;
 
-    Style(String label)
-    {
-        this.label = label;
-    }
 }

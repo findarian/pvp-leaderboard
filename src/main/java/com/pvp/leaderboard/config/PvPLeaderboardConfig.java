@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.config;
 
+import lombok.*;
 import net.runelite.client.config.*;
 
 @ConfigGroup("PvPLeaderboard")
@@ -41,6 +42,7 @@ public interface PvPLeaderboardConfig extends Config
 
 	/** Row names on the Performance tab or the performance box: in full where they fit (Dynamic), always short
 	 *  (Shortened, stored OFF) or none (Off, stored NONE). */
+	@RequiredArgsConstructor
 	enum RowNames
 	{
 		DYNAMIC("Dynamic"),
@@ -49,12 +51,6 @@ public interface PvPLeaderboardConfig extends Config
 
 		private final String label;
 
-		RowNames(String label)
-		{
-			this.label = label;
-		}
-
-		@Override
 		public String toString()
 		{
 			return label;
@@ -62,6 +58,7 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	/** The performance box's text: RuneScape Small, RuneScape, or RuneScape Small at twice its size. */
+	@RequiredArgsConstructor
 	enum TextSize
 	{
 		SMALL("Small"),
@@ -70,12 +67,6 @@ public interface PvPLeaderboardConfig extends Config
 
 		private final String label;
 
-		TextSize(String label)
-		{
-			this.label = label;
-		}
-
-		@Override
 		public String toString()
 		{
 			return label;
@@ -83,6 +74,7 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	/** The performance box's frame: Normal, or Compact (a thinner frame, no gap between rows, short row names). */
+	@RequiredArgsConstructor
 	enum BoxSize
 	{
 		NORMAL("Normal"),
@@ -90,12 +82,6 @@ public interface PvPLeaderboardConfig extends Config
 
 		private final String label;
 
-		BoxSize(String label)
-		{
-			this.label = label;
-		}
-
-		@Override
 		public String toString()
 		{
 			return label;
@@ -106,6 +92,7 @@ public interface PvPLeaderboardConfig extends Config
 
 	/** {@link #toString()} is the label RuneLite's settings drop-down shows
 	 *  (where it differs from the constant name). */
+	@RequiredArgsConstructor
 	enum RankBucket
 	{
 		OVERALL("Overall"),
@@ -118,12 +105,6 @@ public interface PvPLeaderboardConfig extends Config
 
 		private final String label;
 
-		RankBucket(String label)
-		{
-			this.label = label;
-		}
-
-		@Override
 		public String toString()
 		{
 			return label;

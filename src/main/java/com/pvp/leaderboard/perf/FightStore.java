@@ -8,11 +8,13 @@ import java.util.function.*;
 import javax.inject.*;
 import lombok.*;
 import net.runelite.client.config.*;
+import static java.lang.Math.*;
 
 /** Every stored fight, in RuneLite's settings: one series per character (its RS profile's perfStore.n keys) and the
  *  grabbed series (the global perfGrab.n keys), in chunks of 200 lines, each series at most 10,000 fights. Read once and
  *  kept in memory; a change writes only its chunks, on the executor. A line that does not read is kept as it is. */
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class FightStore
 {
     static final int CHUNK = 200, KEEP = 10_000;
@@ -29,13 +31,6 @@ public class FightStore
     /** Raised by each reload: a write queued before it is dropped. */
     private int generation;
     @Setter private volatile Consumer<FightLog.Fight> listener;
-
-    @Inject
-    public FightStore(ConfigManager config, ScheduledExecutorService executor)
-    {
-        this.config = config;
-        this.executor = executor;
-    }
 
     /** Reads every series once: each RS profile's, with its old list merged in, and the grabbed. */
     public void load()
@@ -63,10 +58,10 @@ public class FightStore
     private void read()
     {
         int bad = read(null);
-        List<RuneScapeProfile> profiles = config.getRSProfiles();
-        for (RuneScapeProfile p : profiles) bad += read(p.getKey());
+        var profiles = config.getRSProfiles();
+        for (var p : profiles) bad += read(p.getKey());
         loaded = true;
-        for (RuneScapeProfile p : profiles) imported(p.getKey(), p.getDisplayName());
+        for (var p : profiles) imported(p.getKey(), p.getDisplayName());
     }
 
     private int read(String profile)
@@ -90,7 +85,7 @@ public class FightStore
             List<Object> c = new ArrayList<>();
             for (String line : v == null ? new String[0] : v.split("\n"))
             {
-                FightLog.Fight f = parse(line);
+                var f = parse(line);
                 if (f == null && !line.isEmpty()) bad++;
                 if (!line.isEmpty()) c.add(f == null ? line : f);
             }
@@ -113,21 +108,21 @@ public class FightStore
             if (k.length == 4) ranks.put(k[0] + "|" + k[1], k);
         }
         Map<String, FightLog.Fight> have = new HashMap<>();
-        for (List<Object> c : series.get(profile).values())
+        for (var c : series.get(profile).values())
         {
             for (Object o : c) if (o instanceof FightLog.Fight) have.put(key((FightLog.Fight) o), (FightLog.Fight) o);
         }
         List<FightLog.Fight> added = new ArrayList<>();
         String[] lines = old.split("\n");
-        for (int i = 0; i < Math.min(lines.length, OLD_KEEP); i++)
+        for (int i = 0; i < min(lines.length, OLD_KEEP); i++)
         {
             String[] p = lines[i].split("\\|", -1);
-            FightLog.Fight f = p.length < 6 || p.length > 7 ? null : parse(String.join("|", "1", p[0], clean(name), p[1],
+            var f = p.length < 6 || p.length > 7 ? null : parse(String.join("|", "1", p[0], clean(name), p[1],
                 p[2], p[3], "", "", "", "", p[4], p[5], p.length == 7 && "1".equals(p[6]) ? "s" : ""));
             if (f == null) continue;
             String[] k = ranks.getOrDefault(p[0] + "|" + p[1], new String[]{"", "", "", ""});
-            FightLog.Fight stored = have.putIfAbsent(key(f), f);
-            FightLog.Fight to = stored == null ? f : stored;
+            var stored = have.putIfAbsent(key(f), f);
+            var to = stored == null ? f : stored;
             boolean ranked = to.rank.isEmpty() && to.oppRank.isEmpty() && !(k[2] + k[3]).isEmpty();
             if (ranked)
             {
@@ -154,21 +149,21 @@ public class FightStore
         List<Object> all = new ArrayList<>();
         series.get(profile).values().forEach(all::addAll);
         long newest = Long.MIN_VALUE;
-        for (Object o : all) if (o instanceof FightLog.Fight) newest = Math.max(newest, ((FightLog.Fight) o).endSec);
+        for (Object o : all) if (o instanceof FightLog.Fight) newest = max(newest, ((FightLog.Fight) o).endSec);
         if (oldestFirst.get(0).endSec >= newest)
         {
             Set<Integer> touched = new TreeSet<>();
-            for (FightLog.Fight f : oldestFirst) append(profile, f, touched);
+            for (var f : oldestFirst) append(profile, f, touched);
             for (int n : touched) save(profile, n);
             return;
         }
-        for (FightLog.Fight f : oldestFirst)
+        for (var f : oldestFirst)
         {
             int at = all.size();
             while (at > 0 && !(all.get(at - 1) instanceof FightLog.Fight && ((FightLog.Fight) all.get(at - 1)).endSec <= f.endSec)) at--;
             all.add(at, f);
         }
-        List<Object> kept = all.subList(Math.max(0, all.size() - KEEP), all.size());
+        var kept = all.subList(max(0, all.size() - KEEP), all.size());
         if (oldestFirst.stream().anyMatch(kept::contains)) replace(profile, new ArrayList<>(kept));
     }
 
@@ -191,14 +186,14 @@ public class FightStore
      *  {@code touched}. */
     private void append(String profile, FightLog.Fight f, Set<Integer> touched)
     {
-        TreeMap<Integer, List<Object>> s = series.computeIfAbsent(profile, k -> new TreeMap<>());
-        Map.Entry<Integer, List<Object>> last = s.lastEntry();
+        var s = series.computeIfAbsent(profile, k -> new TreeMap<>());
+        var last = s.lastEntry();
         int n = last == null ? 0 : last.getValue().size() < CHUNK ? last.getKey() : last.getKey() + 1;
         s.computeIfAbsent(n, k -> new ArrayList<>()).add(f);
         touched.add(n);
         while (s.values().stream().mapToInt(List::size).sum() > KEEP)
         {
-            Map.Entry<Integer, List<Object>> first = s.firstEntry();
+            var first = s.firstEntry();
             first.getValue().remove(0);
             if (first.getValue().isEmpty()) s.remove(first.getKey());
             touched.add(first.getKey());
@@ -223,9 +218,9 @@ public class FightStore
 
     private synchronized boolean saved(FightLog.Fight f)
     {
-        for (Map.Entry<String, TreeMap<Integer, List<Object>>> s : series.entrySet())
+        for (var s : series.entrySet())
         {
-            for (Map.Entry<Integer, List<Object>> c : s.getValue().descendingMap().entrySet())
+            for (var c : s.getValue().descendingMap().entrySet())
             {
                 if (c.getValue().contains(f))
                 {
@@ -254,10 +249,10 @@ public class FightStore
         if (!loaded) return out;
         synchronized (this)
         {
-            for (Map.Entry<String, TreeMap<Integer, List<Object>>> s : series.entrySet())
+            for (var s : series.entrySet())
             {
                 if ((s.getKey() == null) != grab) continue;
-                for (List<Object> c : s.getValue().values())
+                for (var c : s.getValue().values())
                 {
                     for (Object o : c) if (o instanceof FightLog.Fight) out.add((FightLog.Fight) o);
                 }
@@ -268,10 +263,10 @@ public class FightStore
 
     private void replace(String profile, List<?> entries)
     {
-        TreeMap<Integer, List<Object>> s = series.computeIfAbsent(profile, k -> new TreeMap<>());
+        var s = series.computeIfAbsent(profile, k -> new TreeMap<>());
         Set<Integer> touched = new TreeSet<>(s.keySet());
         s.clear();
-        int from = Math.max(0, entries.size() - KEEP);
+        int from = max(0, entries.size() - KEEP);
         for (int i = from; i < entries.size(); i++) s.computeIfAbsent((i - from) / CHUNK, k -> new ArrayList<>()).add(entries.get(i));
         touched.addAll(s.keySet());
         for (int n : touched) save(profile, n);
@@ -291,10 +286,10 @@ public class FightStore
         synchronized (this)
         {
             if (!loaded || g != generation) return;
-            List<Object> c = series.getOrDefault(profile, new TreeMap<>()).get(n);
+            var c = series.getOrDefault(profile, new TreeMap<>()).get(n);
             if (c != null)
             {
-                StringBuilder b = new StringBuilder();
+                var b = new StringBuilder();
                 for (Object o : c) b.append(o instanceof FightLog.Fight ? line((FightLog.Fight) o) : o).append('\n');
                 text = b.toString();
             }
@@ -313,7 +308,7 @@ public class FightStore
 
     private void tell(FightLog.Fight f)
     {
-        Consumer<FightLog.Fight> l = listener;
+        var l = listener;
         if (l != null) l.accept(f);
     }
 
@@ -335,7 +330,7 @@ public class FightStore
             || theirs.length > 10) return null;
         try
         {
-            FightLog.Fight f = new FightLog.Fight(Long.parseLong(p[1]), p[3], p[4], Integer.parseInt(p[5]), mine, theirs);
+            var f = new FightLog.Fight(Long.parseLong(p[1]), p[3], p[4], Integer.parseInt(p[5]), mine, theirs);
             f.self = p[2];
             f.style = p[6];
             f.rank = p[7];

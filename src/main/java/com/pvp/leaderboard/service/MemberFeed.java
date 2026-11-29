@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.service;
 
+import lombok.*;
 import com.google.gson.*;
 import com.pvp.leaderboard.*;
 import com.pvp.leaderboard.cache.*;
@@ -27,6 +28,7 @@ import okhttp3.*;
  * via the name-keyed {@code rank_idx} shards.</p>
  */
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class MemberFeed
 {
     private static final String SNAPSHOT_URL =
@@ -46,17 +48,6 @@ public class MemberFeed
     private final AtomicBoolean active = new AtomicBoolean(false);
     private volatile ScheduledFuture<?> scheduledPoll = null;
     private volatile String snapshotEtag = null;
-
-    @Inject
-    public MemberFeed(OkHttpClient okHttpClient, Gson gson, PvPLeaderboardConfig config,
-                             MemberCache cache, ScheduledExecutorService scheduler)
-    {
-        this.okHttpClient = okHttpClient;
-        this.gson = gson;
-        this.config = config;
-        this.cache = cache;
-        this.scheduler = scheduler;
-    }
 
     /**
      * Start the membership sync (snapshot now and its delta right after, then
@@ -83,11 +74,9 @@ public class MemberFeed
     public void onLogout()
     {
         active.set(false);
-        ScheduledFuture<?> scheduled = scheduledPoll;
+        var scheduled = scheduledPoll;
         if (scheduled != null)
-        {
             scheduled.cancel(false);
-        }
         scheduledPoll = null;
     }
 
@@ -114,18 +103,14 @@ public class MemberFeed
             .get();
         String etag = snapshotEtag;
         if (snapshot && etag != null)
-        {
             builder.header("If-None-Match", etag);
-        }
 
         okHttpClient.newCall(builder.build()).enqueue(new Callback()
         {
-            @Override
             public void onFailure(Call call, IOException e)
             {
             }
 
-            @Override
             public void onResponse(Call call, Response response)
             {
                 try (Response res = response)
@@ -137,9 +122,7 @@ public class MemberFeed
                     String json = res.body().string();
                     String tag = res.header("ETag");
                     if (snapshot && tag != null)
-                    {
                         snapshotEtag = tag;
-                    }
                     apply(json, snapshot);
                 }
                 catch (Exception e)
@@ -148,9 +131,7 @@ public class MemberFeed
                 finally
                 {
                     if (login && cache.getEpoch() >= 0)
-                    {
                         fetch(false, false);
-                    }
                 }
             }
         });
@@ -158,16 +139,12 @@ public class MemberFeed
 
     private void apply(String json, boolean snapshot)
     {
-        JsonObject root = gson.fromJson(json, JsonObject.class);
+        var root = gson.fromJson(json, JsonObject.class);
         if (root == null)
-        {
             return;
-        }
         long epoch = JsonLenient.optLong(root, "epoch", 0L);
         if (snapshot)
-        {
             cache.loadSnapshot(parseStrings(root, "names"), epoch);
-        }
         // Epoch mismatch = the daily snapshot rolled over since our last
         // snapshot fetch. Re-fetch the snapshot (its new epoch becomes the
         // baseline); the next delta poll will then line up.
@@ -176,20 +153,16 @@ public class MemberFeed
             fetch(true, false);
         }
         else
-        {
             cache.applyDelta(parseStrings(root, "added"), parseStrings(root, "removed"), epoch);
-        }
     }
 
     private List<String> parseStrings(JsonObject obj, String field)
     {
         List<String> out = new ArrayList<>();
-        for (JsonElement el : JsonLenient.optArray(obj, field))
+        for (var el : JsonLenient.optArray(obj, field))
         {
             if (!el.isJsonNull())
-            {
                 out.add(el.getAsString());
-            }
         }
         return out;
     }

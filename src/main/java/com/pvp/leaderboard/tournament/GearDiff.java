@@ -38,17 +38,11 @@ public final class GearDiff
             return have > need;
         }
 
-        public int shortBy()
-        {
-            return Math.max(0, need - have);
-        }
-
         public int overBy()
         {
             return Math.max(0, have - need);
         }
 
-        @Override
         public String toString()
         {
             return itemId + " " + have + "/" + need;
@@ -84,7 +78,7 @@ public final class GearDiff
     public JsonArray wireDiff()
     {
         var out = new JsonArray();
-        for (List<Row> rows : Arrays.asList(missing, extra))
+        for (var rows : Arrays.asList(missing, extra))
         {
             for (Row r : rows)
             {

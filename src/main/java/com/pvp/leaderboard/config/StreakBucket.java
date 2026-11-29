@@ -1,4 +1,5 @@
 package com.pvp.leaderboard.config;
+import lombok.*;
 import java.util.*;
 
 /**
@@ -11,6 +12,7 @@ import java.util.*;
  * "Veng" / "Tournament" rather than the constant name — the same trick as
  * {@link PvPLeaderboardConfig.RankBucket}.
  */
+@RequiredArgsConstructor
 public enum StreakBucket
 {
 	NH("NH", "nh"),
@@ -26,12 +28,6 @@ public enum StreakBucket
 	/** The key under {@code buckets} in the /user profile. */
 	public final String bucketKey;
 
-	StreakBucket(String label, String bucketKey)
-	{
-		this.label = label;
-		this.bucketKey = bucketKey;
-	}
-
 	/** The box's style for a leaderboard bucket; Overall (and {@code null})
 	 *  has no streak box, so {@code null}. */
 	public static StreakBucket forRank(PvPLeaderboardConfig.RankBucket bucket)
@@ -43,14 +39,13 @@ public enum StreakBucket
 	{
 		if (key == null) return null;
 		String k = key.trim().toLowerCase(Locale.ROOT);
-		for (StreakBucket b : values())
+		for (var b : values())
 		{
 			if (b.bucketKey.equals(k)) return b;
 		}
 		return null;
 	}
 
-	@Override
 	public String toString()
 	{
 		return label;

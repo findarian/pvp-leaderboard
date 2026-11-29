@@ -1,8 +1,10 @@
 package com.pvp.leaderboard.tournament;
 
+import lombok.*;
 import com.google.gson.*;
 import java.util.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.util.Collections.*;
 
 public final class Tourney
 {
@@ -56,18 +58,13 @@ public final class Tourney
     public final long endsAt;
 
     /** One bucket's entry of {@code rank_limits}: rank indices (0 = Bronze 3 … 24 = 3rd Age), {@code -1} = that bound is not set. */
+    @RequiredArgsConstructor
     public static final class RankLimit
     {
         public final String bucket;
         public final int minIdx;
         public final int maxIdx;
 
-        public RankLimit(String bucket, int minIdx, int maxIdx)
-        {
-            this.bucket = bucket;
-            this.minIdx = minIdx;
-            this.maxIdx = maxIdx;
-        }
     }
 
     private Tourney(JsonObject o, String id)
@@ -117,14 +114,14 @@ public final class Tourney
     /** {@code meeting.world} of an object, as "W578"; {@code null} without one. */
     static String meetingWorld(JsonObject o)
     {
-        JsonObject meeting = optObject(o, "meeting");
+        var meeting = optObject(o, "meeting");
         return meeting == null ? null : MatchSeries.worldLabelOf(optString(meeting, "world", null));
     }
 
     /** {@code meeting.place} of an object; {@code null} without one. */
     static String meetingPlace(JsonObject o)
     {
-        JsonObject meeting = optObject(o, "meeting");
+        var meeting = optObject(o, "meeting");
         return meeting == null ? null : textOf(meeting, "place");
     }
 
@@ -149,28 +146,28 @@ public final class Tourney
      *  thrown on. */
     static List<RankLimit> limitsFrom(JsonObject o)
     {
-        JsonObject limits = optObject(o, "rank_limits");
-        if (limits == null) return Collections.emptyList();
+        var limits = optObject(o, "rank_limits");
+        if (limits == null) return emptyList();
         List<String> buckets = new ArrayList<>(limits.keySet());
-        Collections.sort(buckets);
+        sort(buckets);
         List<RankLimit> out = new ArrayList<>();
         for (String bucket : buckets)
         {
-            JsonObject entry = optObject(limits, bucket);
+            var entry = optObject(limits, bucket);
             if (entry == null) continue;
             Integer lo = optInteger(entry, "min_idx");
             Integer hi = optInteger(entry, "max_idx");
             if (lo == null && hi == null) continue;
             out.add(new RankLimit(bucket.trim().toLowerCase(Locale.ROOT), lo == null ? -1 : lo, hi == null ? -1 : hi));
         }
-        return Collections.unmodifiableList(out);
+        return unmodifiableList(out);
     }
 
     /** The events of a list in its order; non-objects and entries without an id are skipped. */
     public static List<Tourney> listOf(JsonArray arr)
     {
         List<Tourney> out = new ArrayList<>();
-        for (JsonElement e : arr)
+        for (var e : arr)
         {
             if (e == null || !e.isJsonObject()) continue;
             Tourney t = fromJson(e.getAsJsonObject());
@@ -198,7 +195,7 @@ public final class Tourney
     public static String statusIn(Tourney t, List<Tourney> regs)
     {
         if (t.myStatus != null) return t.myStatus;
-        for (Tourney r : regs) if (r.tournamentId.equals(t.tournamentId)) return r.myStatus;
+        for (var r : regs) if (r.tournamentId.equals(t.tournamentId)) return r.myStatus;
         return null;
     }
 
@@ -226,7 +223,6 @@ public final class Tourney
         return "nh".equals(category) ? "NH" : "dmm".equals(category) ? "DMM" : category.isEmpty() ? "?" : Character.toUpperCase(category.charAt(0)) + category.substring(1);
     }
 
-    @Override
     public String toString()
     {
         return "TournamentSummary{" + tournamentId + " " + name + " " + status + " my=" + myStatus + "}";

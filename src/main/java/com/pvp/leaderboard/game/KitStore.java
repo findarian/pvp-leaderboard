@@ -1,11 +1,13 @@
 package com.pvp.leaderboard.game;
 
+import lombok.*;
 import com.pvp.leaderboard.tournament.*;
 import java.util.*;
 import javax.inject.*;
 import net.runelite.client.config.*;
 
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class KitStore
 {
     static final String KEY_PREFIX = "gearKit.";
@@ -18,12 +20,6 @@ public class KitStore
     private final Map<String, Long> pouchSigs = new HashMap<>();
     private String latestBuild;
     private final Map<String, long[]> observed = new HashMap<>();
-
-    @Inject
-    public KitStore(ConfigManager configManager)
-    {
-        this.configManager = configManager;
-    }
 
     public synchronized GearKit get(String build)
     {
@@ -44,16 +40,12 @@ public class KitStore
         GearKit next = kit;
         if (!next.pouchKnown)
         {
-            List<GearItem> pending = pendingPouch.remove(kit.build);
+            var pending = pendingPouch.remove(kit.build);
             Long pendingSig = pouchSigs.remove(kit.build);
             if (pending != null)
-            {
                 next = next.withPouch(pending, true, pendingSig == null ? 0L : pendingSig);
-            }
             else if (prev != null && prev.pouchKnown && pouchValid(kit.build, prev.pouchSig))
-            {
                 next = next.withPouch(prev.pouch, true, prev.pouchSig);
-            }
         }
         kits.put(kit.build, next);
         latestBuild = kit.build;
@@ -63,7 +55,7 @@ public class KitStore
     public synchronized void putPouch(String build, List<GearItem> runes, long pouchVarp)
     {
         if (!valid(build) || !ensureLoaded()) return;
-        List<GearItem> copy = runes == null ? Collections.<GearItem>emptyList() : new ArrayList<>(runes);
+        var copy = runes == null ? Collections.<GearItem>emptyList() : new ArrayList<>(runes);
         GearKit prev = kits.get(build);
         if (prev == null)
         {
@@ -94,9 +86,7 @@ public class KitStore
         GearKit out = kit;
         if (o != null && o[0] != kit.loadoutSig) out = out.asStale();
         if (out.pouchKnown && !pouchValid(build, out.pouchSig))
-        {
             out = out.withPouch(Collections.<GearItem>emptyList(), false, out.pouchSig);
-        }
         return out;
     }
 

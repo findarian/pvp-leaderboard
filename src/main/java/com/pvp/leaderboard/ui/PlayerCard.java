@@ -10,6 +10,8 @@ import javax.swing.border.*;
 import static com.pvp.leaderboard.ui.Ui.*;
 import static java.awt.RenderingHints.*;
 import static javax.swing.SwingConstants.*;
+import static java.lang.Math.*;
+import static javax.swing.BorderFactory.*;
 
 /**
  * Roster entry. EAST chip cycles through three states (precedence top-down):
@@ -28,7 +30,7 @@ class PlayerCard extends CapPanel
 {
     /** Single fixed border used in both idle and hover states; the hover
      *  outline is drawn in {@link #paintBorder(Graphics)}. */
-    private static final Border ROW_BORDER = BorderFactory.createCompoundBorder(
+    private static final Border ROW_BORDER = createCompoundBorder(
         new MatteBorder(0, 0, 1, 0, DIVIDER),
         pad(4, 6, 4, 6));
 
@@ -68,7 +70,7 @@ class PlayerCard extends CapPanel
         center.add(styles);
         center.add(vgap(2));
         JPanel builds = chipRow();
-        for (BuildType a : BuildType.values())
+        for (var a : BuildType.values())
         {
             if (p.builds.contains(a)) builds.add(makeChip(a.label, new Color(0x4fc3f7), chipPt));
         }
@@ -77,7 +79,6 @@ class PlayerCard extends CapPanel
         installProfileInteraction(center);
     }
 
-    @Override
     protected void paintBorder(Graphics g)
     {
         super.paintBorder(g);
@@ -93,19 +94,16 @@ class PlayerCard extends CapPanel
      *  component, so the card alone would never see them. */
     private void installProfileInteraction(Container root)
     {
-        MouseAdapter ma = new MouseAdapter()
+        var ma = new MouseAdapter()
         {
-            @Override
             public void mouseClicked(MouseEvent e)
             {
                 if (onOpenProfile != null) onOpenProfile.accept(p.name);
             }
-            @Override
             public void mouseEntered(MouseEvent e)
             {
                 setHover(true);
             }
-            @Override
             public void mouseExited(MouseEvent e)
             {
                 Point inRow = SwingUtilities.convertPoint(
@@ -120,17 +118,13 @@ class PlayerCard extends CapPanel
 
     private static void attachAll(Container c, MouseListener ml)
     {
-        for (Component child : c.getComponents())
+        for (var child : c.getComponents())
         {
             child.addMouseListener(ml);
             if (child instanceof JComponent)
-            {
                 ((JComponent) child).setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            }
             if (child instanceof Container)
-            {
                 attachAll((Container) child, ml);
-            }
         }
     }
 
@@ -182,8 +176,8 @@ class PlayerCard extends CapPanel
         var chip = new ChipLabel(text);
         chip.setFont(chip.getFont().deriveFont(Font.BOLD, (float) fontPt));
         chip.setForeground(color);
-        chip.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(color, 1),
+        chip.setBorder(createCompoundBorder(
+            createLineBorder(color, 1),
             pad(1, 5, 1, 5)));
         chip.setOpaque(false);
         return chip;
@@ -218,7 +212,6 @@ class PlayerCard extends CapPanel
             super(text);
         }
 
-        @Override
         protected void paintComponent(Graphics g)
         {
             var g2 = (Graphics2D) g.create();
@@ -228,7 +221,7 @@ class PlayerCard extends CapPanel
                     VALUE_TEXT_ANTIALIAS_ON);
                 g2.setColor(getForeground());
                 g2.setFont(getFont());
-                FontMetrics fm = g2.getFontMetrics();
+                var fm = g2.getFontMetrics();
                 int baselineY = (getHeight() + fm.getAscent() - fm.getDescent()) / 2;
                 String t = getText();
                 if (t != null) g2.drawString(t, 0, baselineY);
@@ -264,7 +257,6 @@ class PlayerCard extends CapPanel
             super(text);
         }
 
-        @Override
         protected void paintComponent(Graphics g)
         {
             var g2 = (Graphics2D) g.create();
@@ -275,7 +267,7 @@ class PlayerCard extends CapPanel
                 g2.setColor(getForeground());
                 g2.setFont(getFont());
                 Insets in = getInsets();
-                FontMetrics fm = g2.getFontMetrics();
+                var fm = g2.getFontMetrics();
                 String t = getText();
                 if (t == null || t.isEmpty()) return;
                 int textW = fm.stringWidth(t);
@@ -290,13 +282,13 @@ class PlayerCard extends CapPanel
                 if (getHorizontalAlignment() == CENTER)
                 {
                     int innerW = getWidth() - in.left - in.right;
-                    x = in.left + Math.max(0, (innerW - textW) / 2);
+                    x = in.left + max(0, (innerW - textW) / 2);
                 }
                 else if (getHorizontalAlignment() == RIGHT
                     || getHorizontalAlignment() == TRAILING)
                 {
                     int innerW = getWidth() - in.left - in.right;
-                    x = in.left + Math.max(0, innerW - textW);
+                    x = in.left + max(0, innerW - textW);
                 }
                 g2.drawString(t, x, baselineY);
             }
@@ -322,12 +314,11 @@ class PlayerCard extends CapPanel
          *  the parent uses a non-integer Graphics2D scale (HiDPI).
          *  Height defers to super so vertical-centring inside
          *  paintComponent agrees with the parent's row height. */
-        @Override
         public Dimension getPreferredSize()
         {
             String t = getText();
             if (t == null || t.isEmpty()) return super.getPreferredSize();
-            FontMetrics fm = getFontMetrics(getFont());
+            var fm = getFontMetrics(getFont());
             Insets in = getInsets();
             int w = fm.stringWidth(t) + in.left + in.right + 2;
             int h = super.getPreferredSize().height;
@@ -364,36 +355,33 @@ class PlayerCard extends CapPanel
             add(base);
         }
 
-        @Override
         public void doLayout()
         {
             int w = getWidth();
             int h = getHeight();
-            Dimension op = overlay.getPreferredSize();
-            int ow = Math.min(op.width, w);
+            var op = overlay.getPreferredSize();
+            int ow = min(op.width, w);
             overlay.setBounds(w - ow, 0, ow, h);
             // Base spans the entire row; its right portion is visually
             // masked by the overlay's opaque background where they overlap.
             base.setBounds(0, 0, w, h);
         }
 
-        @Override
         public Dimension getPreferredSize()
         {
-            Dimension bp = base.getPreferredSize();
-            Dimension op = overlay.getPreferredSize();
+            var bp = base.getPreferredSize();
+            var op = overlay.getPreferredSize();
             // Preferred = base + overlay so the parent BoxLayout knows the
             // "natural" width. Actual width comes from the parent and may
             // be smaller, in which case base clips under overlay.
-            return new Dimension(bp.width + op.width, Math.max(bp.height, op.height));
+            return new Dimension(bp.width + op.width, max(bp.height, op.height));
         }
 
-        @Override
         public Dimension getMinimumSize()
         {
             // Allow the row to shrink horizontally to just the overlay's
             // width — the base happily clips under it.
-            Dimension op = overlay.getPreferredSize();
+            var op = overlay.getPreferredSize();
             return new Dimension(op.width, getPreferredSize().height);
         }
     }

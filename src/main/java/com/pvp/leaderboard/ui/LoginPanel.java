@@ -47,14 +47,12 @@ public class LoginPanel extends JPanel
         maxH(searchField, 25);
         left(searchField);
         searchField.addFocusListener(new FocusAdapter() {
-            @Override
             public void focusGained(FocusEvent e) {
                 if (searchField.getText().equals(PLACEHOLDER)) {
                     searchField.setText("");
                     searchField.setForeground(null);
                 }
             }
-            @Override
             public void focusLost(FocusEvent e) {
                 if (searchField.getText().isEmpty()) {
                     searchField.setText(PLACEHOLDER);
@@ -118,9 +116,7 @@ public class LoginPanel extends JPanel
     {
         String username = searchField.getText();
         if (!isValidUsername(username))
-        {
             return;
-        }
 
         // Rate limit: 10 searches per minute
         if (!checkLimit())
@@ -147,9 +143,7 @@ public class LoginPanel extends JPanel
 
         // Remove timestamps older than 1 minute
         while (!searchTimes.isEmpty() && searchTimes.peekFirst() < oneMinuteAgo)
-        {
             searchTimes.pollFirst();
-        }
 
         // Check if we've exceeded the limit
         if (searchTimes.size() >= MAX_SEARCHES)
@@ -167,9 +161,4 @@ public class LoginPanel extends JPanel
         searchField.setText(text);
     }
 
-    public String getPluginSearchText()
-    {
-        String text = searchField.getText();
-        return PLACEHOLDER.equals(text) ? "" : text;
-    }
 }

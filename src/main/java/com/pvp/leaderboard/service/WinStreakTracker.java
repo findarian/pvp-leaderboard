@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.service;
 
+import lombok.*;
 import com.google.gson.*;
 import com.pvp.leaderboard.cache.*;
 import com.pvp.leaderboard.config.*;
@@ -8,8 +9,11 @@ import java.util.*;
 import java.util.function.*;
 import javax.inject.*;
 import net.runelite.client.config.*;
+import static java.lang.Math.*;
+import static com.pvp.leaderboard.util.JsonLenient.*;
 
 @Singleton
+@RequiredArgsConstructor
 public class WinStreakTracker
 {
 	static final String CONFIG_GROUP = "PvPLeaderboard";
@@ -44,30 +48,24 @@ public class WinStreakTracker
 		this(configManager, System::currentTimeMillis);
 	}
 
-	public WinStreakTracker(ConfigManager configManager, LongSupplier nowMs)
-	{
-		this.configManager = configManager;
-		this.nowMs = nowMs;
-	}
-
 	public synchronized void seedHistory(JsonArray newestFirst)
 	{
 		if (newestFirst == null || !ensureLoaded()) return;
 		known = true;
 		Map<StreakBucket, int[]> tally = new EnumMap<>(StreakBucket.class);
-		for (JsonElement e : newestFirst)
+		for (var e : newestFirst)
 		{
 			if (!e.isJsonObject()) continue;
-			JsonObject row = e.getAsJsonObject();
-			StreakBucket bucket = StreakBucket.forKey(JsonLenient.optString(row, "bucket", null));
+			var row = e.getAsJsonObject();
+			var bucket = StreakBucket.forKey(optString(row, "bucket", null));
 			if (bucket == null) continue;
 			int[] t = tally.computeIfAbsent(bucket, k -> new int[2]);
 			if (t[1] == 1) continue;
-			String result = normalise(JsonLenient.optString(row, "result", null));
+			String result = normalise(optString(row, "result", null));
 			if (WIN.equals(result)) t[0]++;
 			else if (LOSS.equals(result)) t[1] = 1;
 		}
-		for (Map.Entry<StreakBucket, int[]> en : tally.entrySet())
+		for (var en : tally.entrySet())
 		{
 			int wins = en.getValue()[0];
 			boolean exact = en.getValue()[1] == 1;
@@ -87,23 +85,19 @@ public class WinStreakTracker
 
 	public synchronized void onFight(String bucketKey, String result)
 	{
-		StreakBucket bucket = StreakBucket.forKey(bucketKey);
+		var bucket = StreakBucket.forKey(bucketKey);
 		if (bucket == null || !ensureLoaded()) return;
 		Streak s = streaks.get(bucket);
 		String r = normalise(result);
 		if (WIN.equals(r))
-		{
 			set(bucket, s, s.current == Integer.MAX_VALUE ? s.current : s.current + 1, s.plus);
-		}
 		else if (LOSS.equals(r))
-		{
 			set(bucket, s, 0, false);
-		}
 	}
 
 	public synchronized void reconcile(String bucketKey, int serverStreak, int serverBest)
 	{
-		StreakBucket bucket = StreakBucket.forKey(bucketKey);
+		var bucket = StreakBucket.forKey(bucketKey);
 		if (bucket == null || !ensureLoaded()) return;
 		known = true;
 		Streak s = streaks.get(bucket);
@@ -132,10 +126,10 @@ public class WinStreakTracker
 		if (cached.getTimestamp() == profileTs) return;
 		profileTs = cached.getTimestamp();
 		known = true;
-		JsonObject buckets = JsonLenient.optObject(cached.getStats(), "buckets");
-		for (StreakBucket b : StreakBucket.values())
+		var buckets = optObject(cached.getStats(), "buckets");
+		for (var b : StreakBucket.values())
 		{
-			JsonObject bucket = JsonLenient.optObject(buckets, b.bucketKey);
+			var bucket = optObject(buckets, b.bucketKey);
 			reconcile(b.bucketKey, sent(bucket, "streak"), sent(bucket, "best_streak"));
 		}
 	}
@@ -144,7 +138,7 @@ public class WinStreakTracker
 	 *  none: absent, not a number, or negative (a streak is never below zero). */
 	private static int sent(JsonObject bucket, String field)
 	{
-		Integer v = JsonLenient.optInteger(bucket, field);
+		Integer v = optInteger(bucket, field);
 		return v == null || v < 0 ? -1 : v;
 	}
 
@@ -176,7 +170,7 @@ public class WinStreakTracker
 	public synchronized int longest(String bucketKey)
 	{
 		Streak s = find(bucketKey);
-		return s == null ? 0 : Math.max(s.serverBest, Math.max(s.localBest, s.current));
+		return s == null ? 0 : max(s.serverBest, max(s.localBest, s.current));
 	}
 
 	public synchronized String text(String bucketKey)
@@ -187,7 +181,7 @@ public class WinStreakTracker
 
 	private Streak find(String bucketKey)
 	{
-		StreakBucket bucket = StreakBucket.forKey(bucketKey);
+		var bucket = StreakBucket.forKey(bucketKey);
 		return bucket == null || !ensureLoaded() ? null : streaks.get(bucket);
 	}
 
@@ -201,7 +195,7 @@ public class WinStreakTracker
 			known = false;
 			profileTs = Long.MIN_VALUE;
 			streaks.clear();
-			for (StreakBucket b : StreakBucket.values())
+			for (var b : StreakBucket.values())
 			{
 				Streak s = new Streak();
 				int[] saved = decode(configManager.getRSProfileConfiguration(CONFIG_GROUP, KEY_PREFIX + b.bucketKey));
@@ -216,12 +210,12 @@ public class WinStreakTracker
 
 	private void set(StreakBucket bucket, Streak s, int value, boolean plus)
 	{
-		int v = Math.max(0, value);
+		int v = max(0, value);
 		boolean p = plus && v > 0;
 		String before = encode(s.current, s.plus);
 		s.current = v;
 		s.plus = p;
-		s.localBest = Math.max(s.localBest, v);
+		s.localBest = max(s.localBest, v);
 		String after = encode(v, p);
 		if (after.equals(before)) return;
 		try

@@ -1,7 +1,6 @@
 package com.pvp.leaderboard.tournament;
 
 import com.google.gson.*;
-import com.pvp.leaderboard.util.*;
 import java.util.*;
 import java.util.function.*;
 import net.runelite.api.gameval.ItemID;
@@ -49,7 +48,7 @@ public final class GearKit
     {
         if (items == null || items.isEmpty()) return Collections.emptyList();
         List<GearItem> out = new ArrayList<>(items.size());
-        for (GearItem i : items) if (i != null) out.add(i);
+        for (var i : items) if (i != null) out.add(i);
         return Collections.unmodifiableList(out);
     }
 
@@ -68,19 +67,14 @@ public final class GearKit
 
     public boolean hasRunePouch()
     {
-        for (GearItem i : carried) if (POUCH_IDS.contains(i.id)) return true;
-        for (GearItem i : worn) if (POUCH_IDS.contains(i.id)) return true;
+        for (var i : carried) if (POUCH_IDS.contains(i.id)) return true;
+        for (var i : worn) if (POUCH_IDS.contains(i.id)) return true;
         return false;
     }
 
     public GearKit asStale()
     {
         return new GearKit(source, build, spellbook, worn, carried, pouch, pouchKnown, readAtMs, loadoutSig, pouchSig, true);
-    }
-
-    public GearKit withSource(String newSource)
-    {
-        return new GearKit(newSource, build, spellbook, worn, carried, pouch, pouchKnown, readAtMs, loadoutSig, pouchSig, stale);
     }
 
     public GearKit withPouch(List<GearItem> runes, boolean known, long newPouchSig)
@@ -93,11 +87,6 @@ public final class GearKit
         return o != null && Objects.equals(build, o.build) && Objects.equals(spellbook, o.spellbook) && worn.equals(o.worn)
             && carried.equals(o.carried) && pouch.equals(o.pouch) && pouchKnown == o.pouchKnown && loadoutSig == o.loadoutSig
             && pouchSig == o.pouchSig;
-    }
-
-    public boolean isEmpty()
-    {
-        return worn.isEmpty() && carried.isEmpty() && pouch.isEmpty();
     }
 
     public String toJson()
@@ -128,7 +117,7 @@ public final class GearKit
             return null;
         }
         if (e == null || !e.isJsonObject()) return null;
-        JsonObject o = e.getAsJsonObject();
+        var o = e.getAsJsonObject();
         return new GearKit(SOURCE_SAVED, optString(o, "build", null), optString(o, "spellbook", null),
             itemsFrom(optArray(o, "worn")), itemsFrom(optArray(o, "carried")), itemsFrom(optArray(o, "pouch")),
             optBool(o, "pouch_known", false), optLong(o, "read_at", 0L), longOf(o, "loadout_sig"), longOf(o, "pouch_sig"), false);
@@ -136,7 +125,7 @@ public final class GearKit
 
     private static long longOf(JsonObject o, String key)
     {
-        JsonElement e = o.get(key);
+        var e = o.get(key);
         if (e == null || !e.isJsonPrimitive()) return 0L;
         try
         {
@@ -151,7 +140,7 @@ public final class GearKit
     private static JsonArray itemsJson(List<GearItem> items)
     {
         var a = new JsonArray();
-        for (GearItem i : items)
+        for (var i : items)
         {
             var o = new JsonObject();
             o.addProperty("id", i.id);
@@ -168,10 +157,10 @@ public final class GearKit
     private static List<GearItem> itemsFrom(JsonArray a)
     {
         List<GearItem> out = new ArrayList<>();
-        for (JsonElement e : a)
+        for (var e : a)
         {
             if (e == null || !e.isJsonObject()) continue;
-            JsonObject o = e.getAsJsonObject();
+            var o = e.getAsJsonObject();
             Integer id = optInteger(o, "id");
             Integer qty = optInteger(o, "qty");
             if (id == null || id < 1 || qty == null || qty < 1) continue;

@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.tournament;
 
+import lombok.*;
 import com.google.gson.*;
 import com.pvp.leaderboard.*;
 import com.pvp.leaderboard.service.socket.*;
@@ -9,6 +10,7 @@ import java.util.function.*;
 import javax.swing.*;
 import net.runelite.api.coords.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
+import static java.lang.Math.*;
 
 /** Team From Scratch over the socket: sign-up, leave and votes, the team frame of each event, and the counted frames,
  *  numbered from the server's {@code seq} and sent in bundles ({@code tfs/batch}) of one event's frames from the queue's
@@ -22,6 +24,7 @@ import static com.pvp.leaderboard.util.JsonLenient.*;
  *  before any other counted frame, at logout, and otherwise at most every 30 s. A start is taken once its outcome is
  *  "applied" or a team frame at or past its seq says started, and not taken otherwise. An ack's figures go on the held
  *  team frame when its seq is above that frame's. The server's warning is held until its button is pressed. */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class TfsSvc
 {
     /** Holds a box with {@code lines} and one {@code button}, which closes it and runs {@code press}. */
@@ -83,17 +86,11 @@ public final class TfsSvc
     /** The player was out of the Wilderness or in Ferox, over, at the last tick. */
     private boolean prompted;
 
-    TfsSvc(SocketMgr socket, SocketBus bus)
-    {
-        this.socket = socket;
-        this.bus = bus;
-    }
-
     void start()
     {
         bus.register("tfs/team", d ->
         {
-            JsonObject was = team(optString(d, "tournament_id"));
+            var was = team(optString(d, "tournament_id"));
             team(d);
             if (!optBool(d, "other", false)) rises(was, d);
         });
@@ -124,7 +121,7 @@ public final class TfsSvc
 
     public void vote(String tid, String target, boolean on)
     {
-        JsonObject d = id(tid);
+        var d = id(tid);
         d.addProperty("target", target);
         d.addProperty("on", on);
         socket.send("tfs/vote", d);
@@ -144,7 +141,7 @@ public final class TfsSvc
      *  for none). */
     public synchronized void entry(String tid, String src, JsonArray items, String victim, long kill, boolean bank, WorldPoint at)
     {
-        JsonObject d = id(tid);
+        var d = id(tid);
         d.addProperty("src", src);
         d.add("items", items);
         if (victim != null)
@@ -171,7 +168,7 @@ public final class TfsSvc
      *  no figure), on tile {@code at}; only counted units move the figures. A drop while {@code busy} carries {@code cb}. */
     public synchronized void drop(String tid, String src, JsonArray items, WorldPoint at)
     {
-        JsonObject d = id(tid);
+        var d = id(tid);
         d.addProperty("src", src);
         d.add("items", items);
         at(d, at);
@@ -190,8 +187,8 @@ public final class TfsSvc
      *  units' share of the coins less their price moves the figures. */
     public synchronized void sale(String tid, int item, long qty, long coins)
     {
-        coins = Math.max(0L, Math.min(Integer.MAX_VALUE, coins));
-        JsonObject d = id(tid);
+        coins = max(0L, min(Integer.MAX_VALUE, coins));
+        var d = id(tid);
         d.addProperty("item", item);
         d.addProperty("qty", qty);
         d.addProperty("coins", coins);
@@ -215,14 +212,14 @@ public final class TfsSvc
             TfsWatch.add(chg, to, c - chg.getOrDefault(from, 0));
         }
         uses.merge(List.of(from, to), qty, Integer::sum);
-        cut.merge(List.of(from, to), Math.max(0L, price(from) - price(to)) * n, Long::sum);
+        cut.merge(List.of(from, to), max(0L, price(from) - price(to)) * n, Long::sum);
     }
 
     /** Items {@code out} of the bank and {@code in}: a deposit gives the charge back first and banks the rest, a
      *  withdrawal is free up to what was banked and charged beyond it. */
     public synchronized void bank(String tid, JsonArray out, JsonArray in)
     {
-        JsonObject d = id(tid);
+        var d = id(tid);
         d.add("out", out);
         d.add("in", in);
         long o = val(out);
@@ -250,7 +247,7 @@ public final class TfsSvc
     {
         if (tid.equals(mine)) return;
         mine = tid;
-        for (Map<?, ?> m : List.of(own, chg, dep, marked, gates, cut)) m.clear();
+        for (var m : List.of(own, chg, dep, marked, gates, cut)) m.clear();
     }
 
     /** {@code q} of {@code id} left the player: counted units first, then charged ones; how many were counted. */
@@ -315,7 +312,7 @@ public final class TfsSvc
     /** A trade with {@code from}: the items that came {@code in} and those that went {@code out}. */
     public void trade(String tid, String from, JsonArray in, JsonArray out)
     {
-        JsonObject d = id(tid);
+        var d = id(tid);
         d.addProperty("from", from);
         d.add("in", in);
         d.add("out", out);
@@ -342,7 +339,7 @@ public final class TfsSvc
      *  once. */
     private synchronized void late()
     {
-        JsonObject[] h = queue.peek();
+        var h = queue.peek();
         String tid = h == null ? null : optString(h[1], "tournament_id");
         if (ends(tid) > 0 && now.getAsLong() >= ends(tid) + 60_000L && asked.add(tid)) status.run();
     }
@@ -368,7 +365,7 @@ public final class TfsSvc
     /** The running event the player is in with a team; {@code null} for none. */
     public String active()
     {
-        for (JsonObject t : teams.values()) if (live(t)) return optString(t, "tournament_id");
+        for (var t : teams.values()) if (live(t)) return optString(t, "tournament_id");
         return null;
     }
 
@@ -443,7 +440,7 @@ public final class TfsSvc
     private synchronized long queued(String tid, String cmd)
     {
         long sum = 0;
-        for (JsonObject[] f : queue)
+        for (var f : queue)
         {
             if (tid.equals(optString(f[1], "tournament_id")) && (cmd == null || cmd.equals(optString(f[0], "c")))) sum += optLong(f[0], "v", 0L);
         }
@@ -466,19 +463,19 @@ public final class TfsSvc
     private static long sum(JsonArray items, ToLongBiFunction<Integer, Integer> f)
     {
         long s = 0;
-        for (JsonElement e : items) s += f.applyAsLong(e.getAsJsonArray().get(0).getAsInt(), e.getAsJsonArray().get(1).getAsInt());
+        for (var e : items) s += f.applyAsLong(e.getAsJsonArray().get(0).getAsInt(), e.getAsJsonArray().get(1).getAsInt());
         return s;
     }
 
     /** What a use took off at the event's prices, never below 0. */
     private long worth(Map.Entry<List<Integer>, Integer> u)
     {
-        return Math.max(0L, price(u.getKey().get(0)) - price(u.getKey().get(1))) * u.getValue();
+        return max(0L, price(u.getKey().get(0)) - price(u.getKey().get(1))) * u.getValue();
     }
 
     private static JsonObject id(String tid)
     {
-        JsonObject d = new JsonObject();
+        var d = new JsonObject();
         d.addProperty("tournament_id", tid);
         return d;
     }
@@ -487,7 +484,7 @@ public final class TfsSvc
     private static void at(JsonObject d, WorldPoint p)
     {
         if (p == null) return;
-        JsonArray a = new JsonArray();
+        var a = new JsonArray();
         a.add(p.getX());
         a.add(p.getY());
         a.add(p.getPlane());
@@ -498,12 +495,12 @@ public final class TfsSvc
     private synchronized void flush()
     {
         if (uses.isEmpty()) return;
-        JsonArray a = new JsonArray();
+        var a = new JsonArray();
         long v = 0, c = 0;
         for (var i = uses.entrySet().iterator(); i.hasNext() && a.size() < 100; i.remove())
         {
             var u = i.next();
-            JsonArray t = new JsonArray();
+            var t = new JsonArray();
             u.getKey().forEach(t::add);
             t.add(u.getValue());
             a.add(t);
@@ -512,7 +509,7 @@ public final class TfsSvc
             cut.remove(u.getKey());
         }
         usedAt = now.getAsLong();
-        JsonObject d = id(useTid);
+        var d = id(useTid);
         d.add("items", a);
         queue("tfs/use", d, v, -c);
     }
@@ -528,8 +525,8 @@ public final class TfsSvc
         if (!use) flush();
         d.addProperty("seq", seqs.merge(tid, 1L, Long::sum));
         d.addProperty("ts", now.getAsLong() / 1000L);
-        if (cv != null) d.addProperty("cv", Math.max(-CV_MAX, Math.min(CV_MAX, cv)));
-        JsonObject c = new JsonObject();
+        if (cv != null) d.addProperty("cv", max(-CV_MAX, min(CV_MAX, cv)));
+        var c = new JsonObject();
         c.addProperty("c", cmd);
         c.addProperty("v", delta);
         queue.add(new JsonObject[]{c, d});
@@ -541,18 +538,18 @@ public final class TfsSvc
      *  before a held start's time (at most the spread away), when it carries a frame never sent or the queue is free. */
     private synchronized void pump()
     {
-        JsonObject[] head = queue.peek();
+        var head = queue.peek();
         long t = now.getAsLong();
         if (head == null || t < heldTo && heldTo - t <= spreadMs || t >= lastAt && t - lastAt < bundleMs) return;
         String tid = optString(head[1], "tournament_id");
-        JsonObject b = id(tid);
-        JsonArray a = new JsonArray();
+        var b = id(tid);
+        var a = new JsonArray();
         b.add("frames", a);
         List<JsonObject> went = new ArrayList<>();
-        for (JsonObject[] f : queue)
+        for (var f : queue)
         {
             if (!tid.equals(optString(f[1], "tournament_id"))) continue;
-            JsonObject x = f[1].deepCopy();
+            var x = f[1].deepCopy();
             x.remove("tournament_id");
             x.add("c", f[0].get("c"));
             a.add(x);
@@ -578,23 +575,23 @@ public final class TfsSvc
         String tid = optString(d, "tournament_id");
         long seq = optLong(d, "seq", -1L);
         Map<Long, String> out = new HashMap<>();
-        for (JsonElement e : optArray(d, "outcomes")) out.put(e.getAsJsonArray().get(0).getAsLong(), e.getAsJsonArray().get(1).getAsString());
+        for (var e : optArray(d, "outcomes")) out.put(e.getAsJsonArray().get(0).getAsLong(), e.getAsJsonArray().get(1).getAsString());
         out.putIfAbsent(seq, optString(d, "outcome"));
         for (Iterator<JsonObject[]> i = queue.iterator(); i.hasNext(); )
         {
-            JsonObject[] f = i.next();
+            var f = i.next();
             long s = optLong(f[1], "seq", 0L);
             if (!tid.equals(optString(f[1], "tournament_id")) || s > seq) continue;
             i.remove();
             String o = out.get(s);
             if ("tfs/started".equals(optString(f[0], "c")) && o != null && !"duplicate".equals(o)) begun.put(tid, "applied".equals(o) ? 0L : -1L);
         }
-        JsonObject f = team(tid);
+        var f = team(tid);
         if (f != null && d.has("me") && seq > optLong(f, "seq", 0L))
         {
             f = f.deepCopy();
             f.add("me", d.get("me"));
-            JsonObject t = teamOf(f);
+            var t = teamOf(f);
             if (t != null) t.addProperty("total", optLong(t, "total", 0L) + optLong(d, "team", 0L));
             f.addProperty("seq", seq);
             teams.put(tid, f);
@@ -617,13 +614,13 @@ public final class TfsSvc
         long seq = optLong(d, "seq", 0L);
         synchronized (this)
         {
-            JsonObject p = optObject(d, "pace");
+            var p = optObject(d, "pace");
             bundleMs = sec(p, "bundle_s", 5, 2, 30);
             useMs = sec(p, "use_s", 30, 10, 120);
             spreadMs = sec(p, "spread_s", 10, 0, 30);
             seqs.merge(tid, seq, Math::max);
             queue.removeIf(f -> tid.equals(optString(f[1], "tournament_id")) && optLong(f[1], "seq", 0L) <= seq);
-            JsonObject[] h = queue.peek();
+            var h = queue.peek();
             if (h != null && tid.equals(optString(h[1], "tournament_id")) && now.getAsLong() - sentAt >= bundleMs) free = true;
             Long s = begun.get(tid);
             if (s != null && s > 0 && seq >= s) begun.put(tid, optBool(d, "started", false) ? 0L : -1L);
@@ -641,7 +638,7 @@ public final class TfsSvc
     /** {@code p}'s whole seconds at {@code k} in ms, held to {@code lo} to {@code hi}; {@code def} without a number. */
     private static long sec(JsonObject p, String k, long def, long lo, long hi)
     {
-        return 1000L * Math.max(lo, Math.min(hi, optLong(p, k, def)));
+        return 1000L * max(lo, min(hi, optLong(p, k, def)));
     }
 
     /** The side panel opens at event {@code tid} on a tick out of combat, once per login. */
@@ -655,9 +652,9 @@ public final class TfsSvc
     private void rises(JsonObject was, JsonObject d)
     {
         long total = optLong(teamOf(d), "total", 0L);
-        for (JsonElement n : optArray(teamOf(d), "members"))
+        for (var n : optArray(teamOf(d), "members"))
         {
-            for (JsonElement o : optArray(teamOf(was), "members"))
+            for (var o : optArray(teamOf(was), "members"))
             {
                 JsonObject a = n.getAsJsonObject(), b = o.getAsJsonObject();
                 if (a.has("lg") && b.has("lg") && optString(a, "k").equals(optString(b, "k")) && !optBool(a, "me", false))
@@ -700,7 +697,7 @@ public final class TfsSvc
                 JsonObject p = optObject(b, "prices"), q = optObject(w, "prices");
                 if (p == null || q == null) return null;
                 Map<Integer, Long> m = new HashMap<>();
-                for (JsonObject f : new JsonObject[]{p, q}) f.entrySet().forEach(e -> m.put(Integer.parseInt(e.getKey()), e.getValue().getAsLong()));
+                for (var f : new JsonObject[]{p, q}) f.entrySet().forEach(e -> m.put(Integer.parseInt(e.getKey()), e.getValue().getAsLong()));
                 return m;
             })
             .whenComplete((m, x) ->
@@ -713,7 +710,7 @@ public final class TfsSvc
     private void left(String tid)
     {
         teams.remove(tid);
-        for (Set<String> s : List.of(begun.keySet(), told, seen)) s.remove(tid);
+        for (var s : List.of(begun.keySet(), told, seen)) s.remove(tid);
         synchronized (this)
         {
             queue.removeIf(f -> tid.equals(optString(f[1], "tournament_id")));

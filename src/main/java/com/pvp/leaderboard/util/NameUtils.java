@@ -11,9 +11,7 @@ public final class NameUtils
 	public static String normalizeDisplayName(String name)
 	{
 		if (name == null)
-		{
 			return "";
-		}
 		// RuneLite nameplates (Player.getName(), menu targets, chat) separate
 		// name words with a NON-BREAKING SPACE (\u00A0). Java's \s does NOT
 		// match it (ASCII-only without UNICODE_CHARACTER_CLASS) and trim()

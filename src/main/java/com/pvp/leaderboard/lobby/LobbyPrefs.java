@@ -97,9 +97,7 @@ public class LobbyPrefs
         try
         {
             if (configManager != null)
-            {
                 return configManager.getConfiguration(CONFIG_GROUP, key);
-            }
             return memoryStore.get(key);
         }
         catch (RuntimeException e)
@@ -116,23 +114,15 @@ public class LobbyPrefs
             if (configManager != null)
             {
                 if (value == null)
-                {
                     configManager.unsetConfiguration(CONFIG_GROUP, key);
-                }
                 else
-                {
                     configManager.setConfiguration(CONFIG_GROUP, key, value);
-                }
                 return;
             }
             if (value == null)
-            {
                 memoryStore.remove(key);
-            }
             else
-            {
                 memoryStore.put(key, value);
-            }
         }
         catch (RuntimeException e)
         {

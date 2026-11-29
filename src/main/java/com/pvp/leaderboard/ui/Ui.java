@@ -5,6 +5,7 @@ import java.awt.event.*;
 import java.util.function.*;
 import javax.swing.*;
 import javax.swing.border.*;
+import static javax.swing.BorderFactory.*;
 
 /** Small Swing helpers shared by the side panel's views. */
 public final class Ui
@@ -46,7 +47,7 @@ public final class Ui
 
     public static Border pad(int top, int left, int bottom, int right)
     {
-        return BorderFactory.createEmptyBorder(top, left, bottom, right);
+        return createEmptyBorder(top, left, bottom, right);
     }
 
     /** {@code Box.createVerticalStrut(h)}. */
@@ -60,7 +61,6 @@ public final class Ui
     {
         c.addMouseListener(new MouseAdapter()
         {
-            @Override
             public void mouseClicked(MouseEvent e)
             {
                 r.run();
@@ -114,7 +114,7 @@ public final class Ui
     /** The {@code active} bucket's button white on dark grey, the rest grey on the theme's button colour. */
     public static void styleBucketBar(Container bar, String active)
     {
-        for (Component c : bar.getComponents())
+        for (var c : bar.getComponents())
         {
             boolean on = bucketKey(((JButton) c).getText()).equalsIgnoreCase(active);
             c.setForeground(on ? Color.WHITE : Color.GRAY);
@@ -137,7 +137,6 @@ public final class Ui
      *  cannot hand it the column's spare height. */
     public static class CapPanel extends JPanel
     {
-        @Override
         public Dimension getMaximumSize()
         {
             return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
@@ -148,31 +147,26 @@ public final class Ui
      *  (rows never overflow sideways) and scrolls vertically. */
     public static class RowsPanel extends JPanel implements Scrollable
     {
-        @Override
         public Dimension getPreferredScrollableViewportSize()
         {
             return getPreferredSize();
         }
 
-        @Override
         public int getScrollableUnitIncrement(Rectangle r, int o, int d)
         {
             return 16;
         }
 
-        @Override
         public int getScrollableBlockIncrement(Rectangle r, int o, int d)
         {
             return o == SwingConstants.VERTICAL ? r.height : r.width;
         }
 
-        @Override
         public boolean getScrollableTracksViewportWidth()
         {
             return true;
         }
 
-        @Override
         public boolean getScrollableTracksViewportHeight()
         {
             return false;
@@ -221,7 +215,7 @@ public final class Ui
     public static JScrollPane scroll(JComponent view)
     {
         var s = new JScrollPane(view);
-        s.setBorder(BorderFactory.createEmptyBorder());
+        s.setBorder(createEmptyBorder());
         s.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         return s;
     }
@@ -247,7 +241,7 @@ public final class Ui
     {
         c.setBackground(CARD_BG);
         c.setOpaque(true);
-        c.setBorder(BorderFactory.createCompoundBorder(new MatteBorder(0, 0, 1, 0, DIVIDER), pad(4, 6, 6, 6)));
+        c.setBorder(createCompoundBorder(new MatteBorder(0, 0, 1, 0, DIVIDER), pad(4, 6, 6, 6)));
         left(c);
     }
 

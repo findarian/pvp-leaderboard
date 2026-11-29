@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.perf;
 
+import lombok.*;
 import com.pvp.leaderboard.config.PvPLeaderboardConfig;
 import com.pvp.leaderboard.overlay.Footer;
 import java.awt.*;
@@ -12,6 +13,7 @@ import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.*;
 import net.runelite.client.ui.overlay.components.*;
 import net.runelite.client.ui.overlay.components.TextComponent;
+import static java.lang.Math.*;
 
 /** Each live fight in a box of its own below the kill streak box, on the cards' very dark grey at Background opacity,
  *  above the game's interfaces: both names (You and Opponent with Hide usernames), then the chosen rows with the values
@@ -57,13 +59,11 @@ public class FightBoxOverlay extends OverlayPanel
     }
 
     /** Snaps into a corner only while it has no spot of its own, so a dropped box stays where it was dropped. */
-    @Override
     public boolean isSnappable()
     {
         return getPreferredLocation() == null;
     }
 
-    @Override
     public Dimension render(Graphics2D g)
     {
         try
@@ -72,7 +72,7 @@ public class FightBoxOverlay extends OverlayPanel
             Player me = client.getLocalPlayer();
             String self = me == null ? null : me.getName();
             if (!config.showFightBox() || self == null) return null;
-            List<FightLog.Fight> fights = tracker.live(Math.max(1, Math.min(MAX, config.fightBoxMax())));
+            var fights = tracker.live(max(1, min(MAX, config.fightBoxMax())));
             if (fights.isEmpty()) return null;
             boolean[] on = {config.fightBoxOffPray(), config.fightBoxExpectedDamage(), config.fightBoxDamage(),
                 config.fightBoxMagicLuck(), config.fightBoxOffensivePrayer(), config.fightBoxHpHealed(),
@@ -80,29 +80,29 @@ public class FightBoxOverlay extends OverlayPanel
                 config.fightBoxSpecialAttacks()};
             boolean hide = config.fightBoxHideUsernames();
             String you = hide ? "You" : self;
-            PvPLeaderboardConfig.TextSize size = config.fightBoxTextSize();
+            var size = config.fightBoxTextSize();
             boolean large = size == PvPLeaderboardConfig.TextSize.LARGE, medium = size == PvPLeaderboardConfig.TextSize.MEDIUM;
             boolean compact = config.fightBoxSize() == PvPLeaderboardConfig.BoxSize.COMPACT;
             int gap = compact ? 2 : GAP;
             g.setFont(large ? LARGE : medium ? FontManager.getRunescapeFont() : FontManager.getRunescapeSmallFont());
-            FontMetrics fm = g.getFontMetrics();
+            var fm = g.getFontMetrics();
             boolean foot = footer.shown(nowMs.getAsLong(), config.alwaysShowPvpLeaderboard());
             int w = foot ? fm.stringWidth(Footer.TEXT) : 0;
-            PvPLeaderboardConfig.RowNames names = config.fightBoxRowNames();
+            var names = config.fightBoxRowNames();
             boolean none = names == PvPLeaderboardConfig.RowNames.NONE, brief = compact || names == PvPLeaderboardConfig.RowNames.OFF;
-            for (FightLog.Fight f : fights)
+            for (var f : fights)
             {
-                w = Math.max(w, fm.stringWidth(you) + gap + fm.stringWidth(hide ? "Opponent" : f.opponent));
+                w = max(w, fm.stringWidth(you) + gap + fm.stringWidth(hide ? "Opponent" : f.opponent));
                 for (int i = 0; i < on.length; i++)
                 {
-                    if (on[i]) w = Math.max(w, wide(fm, sides(f, i), none ? "" : compact ? FightsPanel.SHORT[i] : FightsPanel.LABELS[i], gap));
+                    if (on[i]) w = max(w, wide(fm, sides(f, i), none ? "" : compact ? FightsPanel.SHORT[i] : FightsPanel.LABELS[i], gap));
                 }
             }
-            w = Math.min(large ? LARGE_WIDTH : medium ? MEDIUM_WIDTH : WIDTH, w);
+            w = min(large ? LARGE_WIDTH : medium ? MEDIUM_WIDTH : WIDTH, w);
             PanelComponent box = null;
             for (int k = 0; k < fights.size(); k++)
             {
-                FightLog.Fight f = fights.get(k);
+                var f = fights.get(k);
                 box = boxes[k];
                 box.getChildren().clear();
                 box.setBackgroundColor(PerfLook.box(config.fightBoxOpacity()));
@@ -160,16 +160,11 @@ public class FightBoxOverlay extends OverlayPanel
     }
 
     /** One side of a row: its text in parts, each in its colour. */
+    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     static final class Side
     {
         final String[] parts;
         final Color[] colors;
-
-        Side(String[] parts, Color[] colors)
-        {
-            this.parts = parts;
-            this.colors = colors;
-        }
 
         /** {@link FightsPanel#deltaParts}'s parts in {@code tone}, the ghost barrage part in its own colour; no
          *  difference part when there is none. */
@@ -241,13 +236,12 @@ public class FightBoxOverlay extends OverlayPanel
             return this;
         }
 
-        @Override
         public Dimension render(Graphics2D g)
         {
-            FontMetrics fm = g.getFontMetrics();
+            var fm = g.getFontMetrics();
             int l = left.width(fm), m = fm.stringWidth(text[1]), r = right.width(fm), h = fm.getHeight();
             boolean two = l + m + r + 2 * gap > width;
-            x[1] = Math.max(l + gap, Math.min((width - m) / 2, (two ? width : width - r - gap) - m));
+            x[1] = max(l + gap, min((width - m) / 2, (two ? width : width - r - gap) - m));
             x[2] = width - r;
             if (line)
             {
@@ -258,7 +252,7 @@ public class FightBoxOverlay extends OverlayPanel
                 g.setColor(was);
             }
             draw(g, fm, left, at.x, at.y + h);
-            TextComponent t = new TextComponent();
+            var t = new TextComponent();
             t.setText(text[1]);
             t.setColor(color[1]);
             t.setPosition(new Point(at.x + x[1], at.y + h));
@@ -273,7 +267,7 @@ public class FightBoxOverlay extends OverlayPanel
         {
             for (int i = 0; i < s.parts.length; i++)
             {
-                TextComponent t = new TextComponent();
+                var t = new TextComponent();
                 t.setText(s.parts[i]);
                 t.setColor(s.colors[i]);
                 t.setPosition(new Point(x, y));
@@ -282,19 +276,16 @@ public class FightBoxOverlay extends OverlayPanel
             }
         }
 
-        @Override
         public Rectangle getBounds()
         {
             return bounds;
         }
 
-        @Override
         public void setPreferredLocation(Point p)
         {
             at = p;
         }
 
-        @Override
         public void setPreferredSize(Dimension d)
         {
             width = d.width;

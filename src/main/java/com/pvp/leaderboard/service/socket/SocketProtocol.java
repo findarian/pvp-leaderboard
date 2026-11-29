@@ -52,10 +52,8 @@ public final class SocketProtocol
     public static String encode(Gson gson, String cmd, JsonObject data)
     {
         if (cmd == null || !ALLOWED_OUTGOING.contains(cmd))
-        {
             throw new IllegalArgumentException(
                 "cmd not in ALLOWED_OUTGOING: " + cmd);
-        }
         return gson.toJson(new SocketCommand(cmd, data));
     }
 
@@ -74,10 +72,10 @@ public final class SocketProtocol
             // is true for numbers + booleans too; the wire spec says cmd is a
             // string. The data must always be an object; anything
             // else is a server bug and SocketCommand renders it as empty.
-            JsonObject root = gson.fromJson(wire, JsonObject.class);
-            JsonElement c = root == null ? null : root.get("cmd");
+            var root = gson.fromJson(wire, JsonObject.class);
+            var c = root == null ? null : root.get("cmd");
             if (c == null || !c.isJsonPrimitive() || !c.getAsJsonPrimitive().isString() || c.getAsString().isEmpty()) return null;
-            JsonElement d = root.get("data");
+            var d = root.get("data");
             return new SocketCommand(c.getAsString(), d != null && d.isJsonObject() ? d.getAsJsonObject() : null);
         }
         catch (JsonParseException | IllegalStateException | ClassCastException e)

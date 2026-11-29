@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.game;
 
+import lombok.*;
 import com.pvp.leaderboard.tournament.*;
 import java.util.*;
 import java.util.function.*;
@@ -12,6 +13,7 @@ import net.runelite.api.gameval.InterfaceID;
 import static com.pvp.leaderboard.game.ArenaWidgets.*;
 
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class KitReader
 {
     private final Client client;
@@ -27,13 +29,6 @@ public class KitReader
     private String lastOwnBuild;
     private String sessionSelected;
 
-    @Inject
-    public KitReader(Client client, KitStore store)
-    {
-        this.client = client;
-        this.store = store;
-    }
-
     public DuelScreen screen()
     {
         return screen;
@@ -41,7 +36,7 @@ public class KitReader
 
     public String selectedBuild()
     {
-        DuelScreen s = screen;
+        var s = screen;
         return s == null ? null : s.selectedBuild;
     }
 
@@ -164,7 +159,7 @@ public class KitReader
             screen = null;
             return;
         }
-        DuelScreen before = screen;
+        var before = screen;
         if (before == null) sessionSelected = null;
         String opponent = findText(client.getWidget(InterfaceID.PvpArenaUnrankedduel.TITLE), 3, KitReader::opponentFromTitle);
         if (opponent == null && before != null) opponent = before.opponentName;
@@ -189,7 +184,7 @@ public class KitReader
         int b = GearSet.BUILDS.indexOf(build);
         if (b < 0) return;
         List<GearItem> runes = new ArrayList<>();
-        for (Widget child : slotsOf(client.getWidget(InterfaceID.PvpArenaRunepouch.RUNES)))
+        for (var child : slotsOf(client.getWidget(InterfaceID.PvpArenaRunepouch.RUNES)))
         {
             int[] it = firstItem(child, 2);
             if (it != null) runes.add(item(it[0], it[1], null));
@@ -223,7 +218,7 @@ public class KitReader
     private List<GearItem> carriedOf(ArenaWidgets.KitPanel p)
     {
         List<GearItem> carried = new ArrayList<>();
-        for (Widget slot : slotsOf(client.getWidget(p.inventory)))
+        for (var slot : slotsOf(client.getWidget(p.inventory)))
         {
             int[] it = firstItem(slot, 2);
             if (it != null) carried.add(item(it[0], it[1], null));
@@ -307,10 +302,10 @@ public class KitReader
         int id = w.getItemId();
         if (id > 0 && id != BLANK_ID) return w;
         if (depth <= 0) return null;
-        for (Widget[] kids : kids(w))
+        for (var kids : kids(w))
         {
             if (kids == null) continue;
-            for (Widget k : kids)
+            for (var k : kids)
             {
                 Widget hit = itemWidget(k, depth - 1);
                 if (hit != null) return hit;
@@ -322,7 +317,7 @@ public class KitReader
     public static Widget[] slotsOf(Widget container)
     {
         if (container == null) return new Widget[0];
-        for (Widget[] kids : kids(container))
+        for (var kids : kids(container))
         {
             if (kids != null && kids.length > 0) return kids;
         }
@@ -339,10 +334,10 @@ public class KitReader
             if (parsed != null) return parsed;
         }
         if (depth <= 0) return null;
-        for (Widget[] kids : kids(w))
+        for (var kids : kids(w))
         {
             if (kids == null) continue;
-            for (Widget k : kids)
+            for (var k : kids)
             {
                 String hit = findText(k, depth - 1, parse);
                 if (hit != null) return hit;

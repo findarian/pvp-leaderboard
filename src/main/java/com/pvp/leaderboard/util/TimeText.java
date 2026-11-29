@@ -33,7 +33,6 @@ public final class TimeText
     private static final DateTimeFormatter SAME_YEAR = DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH);
     private static final DateTimeFormatter OTHER_YEAR = DateTimeFormatter.ofPattern("EEE d MMM yyyy HH:mm", Locale.ENGLISH);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH);
-    private static final DateTimeFormatter ZONE = DateTimeFormatter.ofPattern("zzz", Locale.ENGLISH);
 
     private static final long MINUTE = 60L;
     private static final long HOUR = 60L * MINUTE;
@@ -50,8 +49,8 @@ public final class TimeText
     {
         if (epochS == null || epochS <= 0L) return "";
         ZoneId z = zone == null ? ZoneId.systemDefault() : zone;
-        ZonedDateTime target = Instant.ofEpochSecond(epochS).atZone(z);
-        ZonedDateTime now = Instant.ofEpochMilli(nowMs).atZone(z);
+        var target = Instant.ofEpochSecond(epochS).atZone(z);
+        var now = Instant.ofEpochMilli(nowMs).atZone(z);
         long dayDiff = ChronoUnit.DAYS.between(now.toLocalDate(), target.toLocalDate());
         if (dayDiff == 0) return "today " + TIME.format(target);
         if (dayDiff == 1) return "tomorrow " + TIME.format(target);
@@ -96,13 +95,6 @@ public final class TimeText
     public static String hhmm(long epochS, ZoneId zone)
     {
         return TIME.format(Instant.ofEpochSecond(epochS).atZone(zone));
-    }
-
-    /** The zone's short name at {@code t} ({@code "EDT"}, {@code "EST"}), or its offset
-     *  ({@code "GMT+03:00"}) when it has none. */
-    public static String zone(ZonedDateTime t)
-    {
-        return ZONE.format(t);
     }
 
     private static long round(long seconds, double unitSeconds)

@@ -35,6 +35,7 @@ import javax.swing.Timer;
 import java.awt.event.MouseEvent;
 import java.util.List;
 import net.runelite.http.api.worlds.WorldType;
+import static javax.swing.SwingUtilities.*;
 
 @Slf4j
 @PluginDescriptor(
@@ -189,10 +190,9 @@ public class PvPLeaderboardPlugin extends Plugin
 	/** The pop-ups' buttons: the ban warning's OK, then the tournament box's. */
 	private final MouseAdapter popupMouse = new MouseAdapter()
 	{
-		@Override
 		public MouseEvent mousePressed(MouseEvent e)
 		{
-			MouseEvent r = warnOverlay.mouse.mousePressed(e);
+			var r = warnOverlay.mouse.mousePressed(e);
 			return r.isConsumed() ? r : tourneyPopup.press(r);
 		}
 	};
@@ -262,24 +262,20 @@ public class PvPLeaderboardPlugin extends Plugin
 		if (s == GameState.LOGGED_IN) world = client.getWorld();
 		else if (s != GameState.LOADING) world = 0;
 		int now = world;
-		if (now != was) SwingUtilities.invokeLater(() -> worldReport.onWorld(now));
+		if (now != was) invokeLater(() -> worldReport.onWorld(now));
 	}
 
 	// Accessor for Dashboard to get local player name for debug logs
 	public String getLocalName()
 	{
 		if (client == null)
-		{
 			return null;
-		}
 
 		try
 		{
 			var localPlayer = client.getLocalPlayer();
 			if (localPlayer == null)
-			{
 				return null;
-			}
 			return localPlayer.getName();
 		}
 		catch (Exception e)
@@ -288,7 +284,6 @@ public class PvPLeaderboardPlugin extends Plugin
 		}
 	}
 
-	@Override
 	protected void startUp() throws Exception
 	{
 		// The id is loaded before the tournament service subscribes to the
@@ -352,7 +347,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		// Events at an event the player is in, on a Team From Scratch event's Standings; its gains go to the +GP text and
 		// its boards are the site's board files.
 		tfsWatch = tourneySvc.tfsWatch(client, itemManager::canonicalize, tourneyPopup::hold, tourneyPopup::notice, u -> pvpApi.getShard(u, false),
-			this::busy, t -> SwingUtilities.invokeLater(() ->
+			this::busy, t -> invokeLater(() ->
 			{
 				dashPanel.showStandings(t);
 				openTourneys();
@@ -442,7 +437,6 @@ public class PvPLeaderboardPlugin extends Plugin
 		dashPanel.setPerformanceView(perfPanel);
 	}
 
-	@Override
 	protected void shutDown() throws Exception
 	{
 		// FIRST, before any teardown: the plugin turned off mid-fight in an
@@ -518,7 +512,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		shutdownSeen = true;
 		try
 		{
-			CompletableFuture<Boolean> freezeLog = fightMonitor.handleFreeze("logout");
+			var freezeLog = fightMonitor.handleFreeze("logout");
 			if (freezeLog != null) event.waitFor(freezeLog);
 		}
 		catch (Exception e)
@@ -590,7 +584,7 @@ public class PvPLeaderboardPlugin extends Plugin
 	private void onOwnHit(String playerName, int world)
 	{
 		if (!oppTracker.isAwaiting()) return;
-		SwingUtilities.invokeLater(() -> oppTracker.onCombatWith(playerName, world));
+		invokeLater(() -> oppTracker.onCombatWith(playerName, world));
 	}
 
 	@Subscribe
@@ -625,12 +619,12 @@ public class PvPLeaderboardPlugin extends Plugin
 				// The Performance tab draws with these: its cards and box again.
 				case "colorblindMode":
 				case "perfRowNames":
-					if (perfPanel != null) SwingUtilities.invokeLater(perfPanel::settingsChanged);
+					if (perfPanel != null) invokeLater(perfPanel::settingsChanged);
 					break;
 				default:
 					if (event.getKey().startsWith("perfCv") && perfPanel != null)
 					{
-						SwingUtilities.invokeLater(perfPanel::settingsChanged);
+						invokeLater(perfPanel::settingsChanged);
 					}
 			}
 		}
@@ -796,7 +790,7 @@ public class PvPLeaderboardPlugin extends Plugin
 						// Load dashboard data
 						dashPanel.loadIfIdle(self);
 						// The Performance tab once more, now the character is known.
-						SwingUtilities.invokeLater(perfPanel::refresh);
+						invokeLater(perfPanel::refresh);
 						// SYNC: grab.loggedIn();
 						// The open Events tab asks for its events at once.
 						dashPanel.loginReady();
@@ -868,8 +862,8 @@ public class PvPLeaderboardPlugin extends Plugin
 
 	private void startCheck()
 	{
-		final var tracker = new GearTracker(tourneySvc::status);
-		final var reporter = new GearReporter(tourneySvc, tracker,
+		var tracker = new GearTracker(tourneySvc::status);
+		var reporter = new GearReporter(tourneySvc, tracker,
 			new KitRouter(kitStore, kitReader, gearWatcher, this::loggedInWorld),
 			new GearMatcher(ItemVariationMapping::map, gearWatcher::isRune), fightMonitor::isInCombat,
 			System::currentTimeMillis, () -> ThreadLocalRandom.current().nextDouble());
@@ -879,18 +873,18 @@ public class PvPLeaderboardPlugin extends Plugin
 		tourneySvc.addListener(reporter);
 		gearWatcher.setActive(() ->
 		{
-			GearTracker.GearEvent e = tracker.current();
+			var e = tracker.current();
 			return e != null && !e.arena;
 		});
 		kitReader.setActive(() ->
 		{
-			GearTracker.GearEvent e = tracker.current();
+			var e = tracker.current();
 			return e != null && e.arena;
 		});
 		gearSearch.setMissing(this::missingGear);
 		gearSearch.setWindow(() ->
 		{
-			GearTracker.GearEvent e = tracker.current();
+			var e = tracker.current();
 			return e != null && e.running;
 		});
 		gearParts().forEach(eventBus::register);
@@ -898,19 +892,16 @@ public class PvPLeaderboardPlugin extends Plugin
 		overlayManager.add(gearOverlay);
 		var card = new GearCard(this::applyIcon, new GearCard.Actions()
 		{
-			@Override
 			public void findItem(int itemId, List<Integer> altIds, String name)
 			{
 				gearSearch.onItemClicked(itemId, altIds, name);
 			}
 
-			@Override
 			public void showMissing(List<Integer> itemIds)
 			{
 				gearSearch.showMissing(itemIds);
 			}
 
-			@Override
 			public void openPanel()
 			{
 				openTourneys();
@@ -952,9 +943,9 @@ public class PvPLeaderboardPlugin extends Plugin
 
 	private Collection<Integer> missingGear()
 	{
-		GearReporter reporter = gearReporter;
+		var reporter = gearReporter;
 		if (reporter == null) return Collections.emptyList();
-		GearReporter.View v = reporter.view();
+		var v = reporter.view();
 		return v.event != null && !v.event.arena ? v.missingIds() : Collections.<Integer>emptyList();
 	}
 
@@ -962,7 +953,7 @@ public class PvPLeaderboardPlugin extends Plugin
 	{
 		try
 		{
-			AsyncBufferedImage image = itemManager.getImage(itemId, qty, stackable);
+			var image = itemManager.getImage(itemId, qty, stackable);
 			if (image != null) image.addTo(label);
 		}
 		catch (RuntimeException e)

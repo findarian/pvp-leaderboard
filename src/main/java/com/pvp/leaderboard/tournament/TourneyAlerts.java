@@ -67,7 +67,6 @@ public final class TourneyAlerts implements TournamentEventListener
     private volatile Tourney pressed;
     private volatile int pressedMark;
 
-    @Override
     public void onConnected()
     {
         if (listed) return;
@@ -81,20 +80,17 @@ public final class TourneyAlerts implements TournamentEventListener
         listed = false;
     }
 
-    @Override
     public void onTournamentList(List<Tourney> tournaments)
     {
         events = tournaments;
     }
 
-    @Override
     public void onTournamentState(List<Tourney> registrations, LiveTourney state)
     {
         regs = registrations;
         if (state != null && state.series != null) match = state.series;
     }
 
-    @Override
     public void onCancelled(String tournamentId, String reason)
     {
         for (int m : MARKS) done.add(tournamentId + " " + m);
@@ -103,7 +99,6 @@ public final class TourneyAlerts implements TournamentEventListener
         events = left;
     }
 
-    @Override
     public void onMatchAssigned(MatchSeries s)
     {
         match = s;
@@ -127,17 +122,15 @@ public final class TourneyAlerts implements TournamentEventListener
         return "Round " + (round > 0 ? String.valueOf(round) : "?");
     }
 
-    @Override
     public void onWorldWarning(String tournamentId, String seriesId, int round, String text, boolean here)
     {
         boxes.alert(here ? () -> here(tournamentId, seriesId) : null, title(round), text);
         chat.accept(text);
     }
 
-    @Override
     public void onNoShowReported(String tournamentId, String seriesId, long effectiveAtS)
     {
-        MatchSeries m = match;
+        var m = match;
         String at = effectiveAtS > 0 ? " It counts at " + TimeText.hhmm(effectiveAtS, ZoneId.systemDefault()) + " unless you press I'm here." : "";
         boxes.alert(() -> here(tournamentId, seriesId), title(m != null && m.seriesId.equals(seriesId) ? m.round : 0), ABSENT + at);
     }
@@ -146,12 +139,11 @@ public final class TourneyAlerts implements TournamentEventListener
     private void here(String tournamentId, String seriesId)
     {
         service.here(tournamentId, seriesId);
-        MatchSeries m = match;
+        var m = match;
         if (m != null && m.seriesId.equals(seriesId)) boxes.show(true, pairing(m));
     }
 
     /** The server registered the player: the box pressed for that event says so. */
-    @Override
     public void onRegistered(Tourney tournament, String regStatus)
     {
         Tourney t = pressed;
@@ -161,7 +153,6 @@ public final class TourneyAlerts implements TournamentEventListener
     }
 
     /** The server refused the pressed registration: its box closes. */
-    @Override
     public void onTournamentError(String code, String message, String cmd)
     {
         Tourney t = pressed;
@@ -174,7 +165,7 @@ public final class TourneyAlerts implements TournamentEventListener
     public void tick()
     {
         long now = nowMs.getAsLong();
-        for (Tourney t : events)
+        for (var t : events)
         {
             for (int m : MARKS)
             {
@@ -219,7 +210,7 @@ public final class TourneyAlerts implements TournamentEventListener
     /** Event {@code id} in the last list; {@code null} when it is not there. */
     private Tourney listed(String id)
     {
-        for (Tourney t : events) if (t.tournamentId.equals(id)) return t;
+        for (var t : events) if (t.tournamentId.equals(id)) return t;
         return null;
     }
 

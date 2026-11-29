@@ -70,9 +70,7 @@ final class RowTextFit
         for (int pt = maxPt; pt > minPt; pt--)
         {
             if (fitsAt.test(pt))
-            {
                 return pt;
-            }
         }
         return minPt;
     }
@@ -157,14 +155,10 @@ final class RowTextFit
     {
         int usable = width - gap;
         if (rows.isEmpty() || usable <= 0)
-        {
             return;
-        }
         apply(largestFitting(min, max, pt -> fits(pt, usable, false)));
         while (applied > min && !fits(applied, usable, true))
-        {
             apply(applied - 1);
-        }
     }
 
     /** Whether every row's columns fit {@code usable} side by side at
@@ -173,18 +167,14 @@ final class RowTextFit
     private boolean fits(int pt, int usable, boolean live)
     {
         Font[] f = fonts(pt);
-        for (JComponent[] r : rows)
+        for (var r : rows)
         {
             int needed = 0;
             for (int i = 1; i < r.length; i++)
-            {
                 needed += live ? r[i].getPreferredSize().width
                     : textWidth(i == 1 && fixed != null ? fixed : ((JLabel) r[i]).getText(), f[i - 1]);
-            }
             if (needed > usable)
-            {
                 return false;
-            }
         }
         return true;
     }
@@ -196,27 +186,21 @@ final class RowTextFit
     void apply(int pt)
     {
         if (pt == applied)
-        {
             return;
-        }
         applied = pt;
         Font[] f = fonts(pt);
         int h = 0;
         for (Font x : f)
-        {
             h = Math.max(h, textHeight(x) + 4);
-        }
-        Dimension size = fixed == null ? null : new Dimension(textWidth(fixed, f[0]), h);
+        var size = fixed == null ? null : new Dimension(textWidth(fixed, f[0]), h);
         var rowMax = new Dimension(Integer.MAX_VALUE, h);
-        for (JComponent[] r : rows)
+        for (var r : rows)
         {
             for (int i = 1; i < r.length; i++)
             {
                 r[i].setFont(f[i - 1]);
                 if (i == 1 && size != null)
-                {
                     r[i].setPreferredSize(size);
-                }
             }
             r[0].setMaximumSize(rowMax);
         }
@@ -226,9 +210,7 @@ final class RowTextFit
     {
         var f = new Font[styles.length];
         for (int i = 0; i < f.length; i++)
-        {
             f[i] = baseFont().deriveFont(styles[i], (float) (pt - deltas[i]));
-        }
         return f;
     }
 }

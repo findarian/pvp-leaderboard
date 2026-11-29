@@ -24,6 +24,7 @@
  */
 package com.pvp.leaderboard.perf;
 
+import lombok.*;
 import com.pvp.leaderboard.game.FightItems;
 import com.pvp.leaderboard.game.FightMonitor;
 import com.pvp.leaderboard.game.KitRouter;
@@ -50,6 +51,8 @@ import net.runelite.client.callback.ClientThread;
 import net.runelite.client.game.ItemEquipmentStats;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStats;
+import static java.lang.Math.*;
+import static java.util.Arrays.*;
 
 /** Feeds each fight's tracker from the client: attacks, hitsplats, hitpoints, magic experience and the local
  *  player's levels, prayers and worn items; one fight per opponent. Every hook keeps its own faults, so a tracker fault
@@ -57,6 +60,7 @@ import net.runelite.client.game.ItemStats;
  *  plugin hooks. */
 @Slf4j
 @Singleton
+@RequiredArgsConstructor(onConstructor_ = @Inject)
 public class PerfTracker implements FightMonitor.PerfSink
 {
     /** Ticks (21 s) without an attack or hit after which a fight ends as Partial; within them the same opponent's
@@ -64,13 +68,13 @@ public class PerfTracker implements FightMonitor.PerfSink
     private static final int WINDOW = 35;
     /** How long an ended fight stays in {@link #live}, in ms. */
     private static final long SHOWN_MS = 3000;
-    private static final Set<Integer> DAMAGE = new HashSet<>(Arrays.asList(HitsplatID.DAMAGE_ME, HitsplatID.DAMAGE_ME_ORANGE,
+    private static final Set<Integer> DAMAGE = new HashSet<>(asList(HitsplatID.DAMAGE_ME, HitsplatID.DAMAGE_ME_ORANGE,
         HitsplatID.DAMAGE_OTHER_ORANGE, HitsplatID.DAMAGE_OTHER, HitsplatID.DAMAGE_MAX_ME, HitsplatID.DAMAGE_MAX_ME_ORANGE,
         HitsplatID.POISON, HitsplatID.VENOM, HitsplatID.BURN));
-    private static final Set<Integer> NOT_HITS = new HashSet<>(Arrays.asList(HitsplatID.HEAL, HitsplatID.POISON,
+    private static final Set<Integer> NOT_HITS = new HashSet<>(asList(HitsplatID.HEAL, HitsplatID.POISON,
         HitsplatID.VENOM, HitsplatID.BURN, HitsplatID.DISEASE));
     /** Damage no player owns: on an opponent it counts as the local player's. */
-    private static final Set<Integer> UNOWNED = new HashSet<>(Arrays.asList(HitsplatID.POISON, HitsplatID.VENOM,
+    private static final Set<Integer> UNOWNED = new HashSet<>(asList(HitsplatID.POISON, HitsplatID.VENOM,
         HitsplatID.BURN));
     private static final Skill[] LEVELS = {Skill.ATTACK, Skill.STRENGTH, Skill.DEFENCE, Skill.RANGED, Skill.MAGIC};
 
@@ -98,15 +102,6 @@ public class PerfTracker implements FightMonitor.PerfSink
      *  its tick (-1 for none) and size; whether a fall comes on its attack's tick (0) or a tick late (1), from the first
      *  one given to an attack with a special animation, -1 before. */
     private int energy = -1, fallTick = -1, fall, delay = -1;
-
-    @Inject
-    public PerfTracker(Client client, ClientThread clientThread, ItemManager itemManager, FightLog fightLog)
-    {
-        this.client = client;
-        this.clientThread = clientThread;
-        this.itemManager = itemManager;
-        this.fightLog = fightLog;
-    }
 
     /** An attack animation by the local player on a player, or by a player on the local player. Read a moment later,
      *  once the attack's gear has loaded. A vengeance cast. */
@@ -141,7 +136,7 @@ public class PerfTracker implements FightMonitor.PerfSink
             String name = (ours ? defender : attacker).getName(), mine = (ours ? attacker : defender).getName();
             if (mine != null) myName = mine;
             if (name == null) return;
-            PerfFight f = open(name, tick);
+            var f = open(name, tick);
             boolean fresh = f.me.attacks + f.them.attacks == 0;
             f.attack(ours, attacker, defender, anim, tick, self());
             if (fresh && veng) f.vengeance(tick);
@@ -161,11 +156,11 @@ public class PerfTracker implements FightMonitor.PerfSink
             if (vengTick == tick) return;
             veng = true;
             vengTick = tick;
-            for (PerfFight f : fights.values()) f.vengeance(tick);
+            for (var f : fights.values()) f.vengeance(tick);
         }
         else
         {
-            PerfFight f = a == null ? null : fights.get(a.getName());
+            var f = a == null ? null : fights.get(a.getName());
             if (f != null) f.oppVeng = true;
         }
     }
@@ -182,7 +177,7 @@ public class PerfTracker implements FightMonitor.PerfSink
             if (fights.isEmpty() || !(a instanceof Player) || me == null) return;
             boolean onMe = a == me;
             int type = e.getHitsplat().getHitsplatType(), amount = e.getHitsplat().getAmount(), tick = client.getTickCount();
-            PerfFight f = !onMe ? fights.get(a.getName()) : fights.size() == 1 ? fights.values().iterator().next()
+            var f = !onMe ? fights.get(a.getName()) : fights.size() == 1 ? fights.values().iterator().next()
                 : NOT_HITS.contains(type) ? latest() : null;
             if (!onMe && f == null) return;
             if (amount > 0 && !DAMAGE.contains(type)) return;
@@ -208,7 +203,7 @@ public class PerfTracker implements FightMonitor.PerfSink
                 f.lastTick = tick;
             }
             if (NOT_HITS.contains(type)) return;
-            PerfFight.Splat s = new PerfFight.Splat(a, amount);
+            var s = new PerfFight.Splat(a, amount);
             if (onMe) s.to = f;
             splats.computeIfAbsent(tick, k -> new ArrayList<>()).add(s);
             clientThread.invokeLater(() ->
@@ -229,7 +224,7 @@ public class PerfTracker implements FightMonitor.PerfSink
         {
             if (e.getSkill() == Skill.HITPOINTS)
             {
-                for (PerfFight f : fights.values()) f.hp(e.getBoostedLevel());
+                for (var f : fights.values()) f.hp(e.getBoostedLevel());
             }
             else if (e.getSkill() == Skill.MAGIC)
             {
@@ -261,7 +256,7 @@ public class PerfTracker implements FightMonitor.PerfSink
         {
             Player me = client.getLocalPlayer();
             Actor t = me == null ? null : me.getInteracting();
-            PerfFight f = t instanceof Player ? fights.get(t.getName()) : null;
+            var f = t instanceof Player ? fights.get(t.getName()) : null;
             Anim a = f == null ? null : Anim.of(me.getAnimation());
             if (f == null || a != null && a.style == Anim.Style.MAGIC) return;
             f.ghost((Player) t, client.getTickCount(), self());
@@ -284,32 +279,30 @@ public class PerfTracker implements FightMonitor.PerfSink
             int now = client.getTickCount();
             if (fallTick >= 0) spent(fallTick, fall);
             fallTick = -1;
-            List<PerfFight.Splat> last = splats.remove(now - 1);
+            var last = splats.remove(now - 1);
             splats.keySet().removeIf(t -> t < now - 5);
             int start = hpTickBefore == now - 2 ? hpReadBefore : -1, after = hpTick == now - 1 ? hpRead : -1;
-            int heal = start < 0 || after <= 0 ? -1 : Math.max(0, after - start + (hurtTick == now - 1 ? hurt : 0));
+            int heal = start < 0 || after <= 0 ? -1 : max(0, after - start + (hurtTick == now - 1 ? hurt : 0));
             hpTickBefore = hpTick;
             hpReadBefore = hpRead;
             hpTick = now;
             hpRead = client.getBoostedSkillLevel(Skill.HITPOINTS);
             Player me = client.getLocalPlayer();
-            Map<PerfFight, Integer> before = credit(now - 1, last == null ? Collections.<PerfFight.Splat>emptyList() : last, me);
-            PerfFight.Self self = fights.isEmpty() ? null : self();
+            var before = credit(now - 1, last == null ? Collections.<PerfFight.Splat>emptyList() : last, me);
+            var self = fights.isEmpty() ? null : self();
             HeadIcon head = self == null || me == null ? null : me.getOverheadIcon();
             int weapon = self == null ? -1 : self.gear[KitType.WEAPON.getIndex()];
-            for (PerfFight f : new ArrayList<>(fights.values()))
+            for (var f : new ArrayList<>(fights.values()))
             {
                 f.tick(now, head, weapon);
                 List<PerfFight.Splat> own = new ArrayList<>();
-                for (PerfFight.Splat s : last == null ? Collections.<PerfFight.Splat>emptyList() : last)
+                for (var s : last == null ? Collections.<PerfFight.Splat>emptyList() : last)
                 {
                     if (s.actor == me ? s.to == f : f.opponent.equals(s.actor.getName())) own.add(s);
                 }
                 Integer b = before.get(f);
                 if (!own.isEmpty() && f.settle(now, own, true, b == null || start < 0 ? start : start - b, heal, veng))
-                {
                     veng = false;
-                }
                 f.state(now, self);
                 f.endTick();
                 if (held(f.opponent)) f.held = true;
@@ -330,12 +323,11 @@ public class PerfTracker implements FightMonitor.PerfSink
     }
 
     /** The same, with the fight's style (its bucket). */
-    @Override
     public synchronized Map<String, String> finish(String opponent, String result, String style)
     {
         try
         {
-            PerfFight f = opponent == null ? null : fights.get(opponent);
+            var f = opponent == null ? null : fights.get(opponent);
             if (f == null) return null;
             close(f, result, style, "result=" + result);
             return f.values();
@@ -348,48 +340,42 @@ public class PerfTracker implements FightMonitor.PerfSink
 
     /** The damage taken in the open fight with {@code opponent}: each damage hitsplat on the local player given to it
      *  ({@link #credit}); null without that fight or an attack in it. */
-    @Override
     public synchronized Long taken(String opponent)
     {
-        PerfFight f = attacked(opponent);
+        var f = attacked(opponent);
         return f == null ? null : (long) f.them.dealt;
     }
 
     /** The damage dealt in the open fight with {@code opponent}: the local player's hitsplats on that opponent, the
      *  ancient godsword special's delayed hit, and poison, venom and burn only with {@code unowned}; null without that
      *  fight or an attack in it. */
-    @Override
     public synchronized Long dealt(String opponent, boolean unowned)
     {
-        PerfFight f = attacked(opponent);
+        var f = attacked(opponent);
         return f == null ? null : (long) (unowned ? f.me.dealt : f.me.dealt - f.me.unowned);
     }
 
     /** The items read when the open fight with {@code opponent} began; null without that fight. */
-    @Override
     public synchronized FightItems items(String opponent)
     {
-        PerfFight f = fights.get(opponent);
+        var f = fights.get(opponent);
         return f == null ? null : f.items;
     }
 
-    @Override
     public synchronized int inFlight(String opponent, boolean ours, int before)
     {
-        PerfFight f = fights.get(opponent);
+        var f = fights.get(opponent);
         return f == null ? -1 : f.inFlight(ours, before);
     }
 
-    @Override
     public synchronized boolean ended(String opponent, boolean ours, int tick)
     {
-        PerfFight f = fights.get(opponent);
+        var f = fights.get(opponent);
         return f != null && (ours ? f.me : f.them).ended == tick;
     }
 
     /** The local player's special energy read at this GameTick: a fall from the last read is decided at the next tick
      *  ({@link #spent}). */
-    @Override
     public synchronized void energy(int value)
     {
         fallTick = energy > value ? client.getTickCount() : -1;
@@ -399,12 +385,11 @@ public class PerfTracker implements FightMonitor.PerfSink
 
     /** The local player died and no fight settled it: each open fight in which the opponent attacked is kept as a
      *  death. */
-    @Override
     public synchronized void died()
     {
         try
         {
-            for (PerfFight f : new ArrayList<>(fights.values())) if (f.them.attacks > 0) close(f, "died", null, "result=died");
+            for (var f : new ArrayList<>(fights.values())) if (f.them.attacks > 0) close(f, "died", null, "result=died");
         }
         catch (RuntimeException ex)
         {
@@ -414,7 +399,7 @@ public class PerfTracker implements FightMonitor.PerfSink
     /** The open fight with {@code opponent} when it has an attack; null otherwise. */
     private PerfFight attacked(String opponent)
     {
-        PerfFight f = fights.get(opponent);
+        var f = fights.get(opponent);
         return f == null || f.me.attacks + f.them.attacks == 0 ? null : f;
     }
 
@@ -423,7 +408,7 @@ public class PerfTracker implements FightMonitor.PerfSink
     {
         try
         {
-            for (PerfFight f : new ArrayList<>(fights.values())) close(f, "partial", null, "reset");
+            for (var f : new ArrayList<>(fights.values())) close(f, "partial", null, "reset");
         }
         catch (RuntimeException ex)
         {
@@ -440,8 +425,8 @@ public class PerfTracker implements FightMonitor.PerfSink
     {
         prune();
         List<FightLog.Fight> out = new ArrayList<>();
-        for (PerfFight f : shown) out.add(new FightLog.Fight(0, f.opponent, "", f.world, f.stats(true), f.stats(false)));
-        return out.subList(Math.max(0, out.size() - max), out.size());
+        for (var f : shown) out.add(new FightLog.Fight(0, f.opponent, "", f.world, f.stats(true), f.stats(false)));
+        return out.subList(max(0, out.size() - max), out.size());
     }
 
     /** The fights FightMonitor holds whole (a running tournament match's, in the arena), by opponent; null holds
@@ -460,7 +445,7 @@ public class PerfTracker implements FightMonitor.PerfSink
      *  fight is held; a held fight whose hold has ended is kept as Partial too. */
     private PerfFight open(String name, int tick)
     {
-        PerfFight f = fights.get(name);
+        var f = fights.get(name);
         boolean held = held(name);
         if (f != null && !held && (f.held || tick - f.lastTick >= WINDOW))
         {
@@ -522,7 +507,7 @@ public class PerfTracker implements FightMonitor.PerfSink
             f.them.attacks);
         if (f.me.attacks + f.them.attacks > 0)
         {
-            FightLog.Fight x = new FightLog.Fight(clock.getAsLong() / 1000, f.opponent, result, f.world,
+            var x = new FightLog.Fight(clock.getAsLong() / 1000, f.opponent, result, f.world,
                 f.stats(true), f.stats(false));
             x.self = myName == null ? "" : myName;
             x.style = style == null ? "" : style;
@@ -539,10 +524,10 @@ public class PerfTracker implements FightMonitor.PerfSink
     {
         Map<PerfFight, Integer> before = new HashMap<>(), used = new HashMap<>();
         int seen = 0;
-        for (PerfFight.Splat s : all)
+        for (var s : all)
         {
             if (s.actor != me) continue;
-            PerfFight f = s.to;
+            var f = s.to;
             if (f == null && !fights.isEmpty())
             {
                 f = fights.size() == 1 ? fights.values().iterator().next() : rebound(s, all, me);
@@ -550,7 +535,7 @@ public class PerfTracker implements FightMonitor.PerfSink
                 if (f == null)
                 {
                     int best = Integer.MAX_VALUE;
-                    for (PerfFight g : fights.values())
+                    for (var g : fights.values())
                     {
                         int d = g.gap(tick);
                         if (d < best)
@@ -564,7 +549,7 @@ public class PerfTracker implements FightMonitor.PerfSink
                 }
                 s.to = f;
                 f.them.dealt += s.amount;
-                f.lastTick = Math.max(f.lastTick, tick);
+                f.lastTick = max(f.lastTick, tick);
             }
             if (f != null) before.putIfAbsent(f, seen);
             seen += s.amount;
@@ -577,10 +562,10 @@ public class PerfTracker implements FightMonitor.PerfSink
     private PerfFight rebound(PerfFight.Splat s, List<PerfFight.Splat> all, Player me)
     {
         PerfFight one = null;
-        for (PerfFight.Splat in : all)
+        for (var in : all)
         {
-            PerfFight f = in.actor == me ? null : fights.get(in.actor.getName());
-            if (f == null || s.amount != Math.max(1, in.amount * 3 / 4) && s.amount != in.amount / 10 + 1) continue;
+            var f = in.actor == me ? null : fights.get(in.actor.getName());
+            if (f == null || s.amount != max(1, in.amount * 3 / 4) && s.amount != in.amount / 10 + 1) continue;
             if (one != null && one != f) return null;
             one = f;
         }
@@ -596,7 +581,7 @@ public class PerfTracker implements FightMonitor.PerfSink
         int at = Integer.MAX_VALUE, n = 0, can = 0;
         for (int pass = 0; pass < 2 && pick == null; pass++)
         {
-            for (PerfFight f : fights.values())
+            for (var f : fights.values())
             {
                 int[] e = f.due(tick, used.getOrDefault(f, 0));
                 if (e == null) continue;
@@ -627,23 +612,23 @@ public class PerfTracker implements FightMonitor.PerfSink
     private void spent(int tick, int size)
     {
         PerfFight.Pending at = null, late = null;
-        for (PerfFight f : fights.values())
+        for (var f : fights.values())
         {
             if (at == null) at = f.own(tick);
             if (late == null) late = f.own(tick - 1);
         }
-        PerfFight.Pending e = delay == 0 ? at : delay == 1 ? late
+        var e = delay == 0 ? at : delay == 1 ? late
             : late != null && PerfFight.special(late.anim) && late.specials == 0 ? late : at != null ? at : late;
         if (e != null && e.specials > 0) e = null;
         if (e != null && delay < 0 && PerfFight.special(e.anim)) delay = tick - e.tick;
-        if (e != null) e.spent(e.gmaul ? Math.max(1, Math.min(2, Math.round(size / 500f))) : 1);
+        if (e != null) e.spent(e.gmaul ? max(1, min(2, round(size / 500f))) : 1);
     }
 
     /** The fight whose opponent attacked the local player last, else the one active last. */
     private PerfFight latest()
     {
         PerfFight best = null;
-        for (PerfFight f : fights.values())
+        for (var f : fights.values())
         {
             if (best == null || f.hitBy > best.hitBy || f.hitBy == best.hitBy && f.lastTick > best.lastTick) best = f;
         }
@@ -661,9 +646,9 @@ public class PerfTracker implements FightMonitor.PerfSink
         {
             if (client.getVarbitValue(PerfCalc.PRAYERS[b].getVarbit()) == 1) prayers |= 1 << b;
         }
-        ItemContainer c = client.getItemContainer(InventoryID.WORN);
+        var c = client.getItemContainer(InventoryID.WORN);
         for (int i = 0; i < gear.length; i++) gear[i] = worn(c, i);
-        PerfFight.Self s = new PerfFight.Self(lv, prayers, gear, worn(c, EquipmentInventorySlot.RING.getSlotIdx()),
+        var s = new PerfFight.Self(lv, prayers, gear, worn(c, EquipmentInventorySlot.RING.getSlotIdx()),
             worn(c, EquipmentInventorySlot.AMMO.getSlotIdx()), client.getRealSkillLevel(Skill.PRAYER), zeal());
         s.hp = client.getBoostedSkillLevel(Skill.HITPOINTS);
         s.hpLv = client.getRealSkillLevel(Skill.HITPOINTS);
@@ -686,8 +671,8 @@ public class PerfTracker implements FightMonitor.PerfSink
     /** An item's 13 equipment bonuses, in RuneLite's order; null when unknown. */
     private int[] stats(int id)
     {
-        ItemStats s = itemManager.getItemStats(id);
-        ItemEquipmentStats e = s == null ? null : s.getEquipment();
+        var s = itemManager.getItemStats(id);
+        var e = s == null ? null : s.getEquipment();
         return e == null ? null : new int[]{e.getAstab(), e.getAslash(), e.getAcrush(), e.getAmagic(), e.getArange(),
             e.getDstab(), e.getDslash(), e.getDcrush(), e.getDmagic(), e.getDrange(), e.getStr(), e.getRstr(), (int) e.getMdmg()};
     }

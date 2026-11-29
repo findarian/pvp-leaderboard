@@ -58,9 +58,7 @@ public final class InitTracker
         }
         String canonical = NameUtils.canonicalKey(playerName);
         if (canonical.equals(initPlayer))
-        {
             return false;
-        }
         initPlayer = canonical;
         return true;
     }

@@ -45,13 +45,13 @@ final class PerfLog
     void state(int tick, PerfFight.Self s)
     {
         if (base < 0) base = tick;
-        StringBuilder set = new StringBuilder();
-        for (KitType k : SLOTS) set.append(s.gear[k.getIndex()]).append(',');
+        var set = new StringBuilder();
+        for (var k : SLOTS) set.append(s.gear[k.getIndex()]).append(',');
         String key = set.append(s.ring).append(',').append(s.ammo).toString();
         Integer n = sets.get(key);
         if (n == null)
         {
-            for (KitType k : SLOTS) item(s.gear[k.getIndex()]);
+            for (var k : SLOTS) item(s.gear[k.getIndex()]);
             item(s.ring);
             item(s.ammo);
             if (PerfHit.longsword(s.gear[KitType.WEAPON.getIndex()])) item(Gear.VESTAS_LONGSWORD.id);
@@ -71,7 +71,7 @@ final class PerfLog
         int[] b = id > 0 && !items.contains(id) ? PerfCalc.stats(stats, id) : null;
         if (b == null) return;
         items.add(id);
-        StringBuilder r = new StringBuilder("I,").append(id);
+        var r = new StringBuilder("I,").append(id);
         for (int x : b) r.append(',').append(x);
         put('I', 0, r);
     }
@@ -111,7 +111,7 @@ final class PerfLog
     String text()
     {
         if (broken) return null;
-        StringBuilder sb = new StringBuilder();
+        var sb = new StringBuilder();
         for (Object r : records) sb.append(sb.length() == 0 ? "" : ";").append(r);
         if (quiet > 0) sb.append(";N,").append(quiet);
         return sb.length() > LIMIT ? null : sb.toString();
@@ -126,7 +126,7 @@ final class PerfLog
         {
             d.setInput(text.getBytes(StandardCharsets.US_ASCII));
             d.finish();
-            ByteArrayOutputStream out = new ByteArrayOutputStream(Math.max(64, text.length() / 4));
+            var out = new ByteArrayOutputStream(Math.max(64, text.length() / 4));
             byte[] buf = new byte[4096];
             while (!d.finished()) out.write(buf, 0, d.deflate(buf));
             return Base64.getEncoder().encodeToString(out.toByteArray());

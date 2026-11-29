@@ -3,6 +3,7 @@ package com.pvp.leaderboard.util;
 import com.google.gson.*;
 import java.awt.*;
 import java.util.*;
+import static com.pvp.leaderboard.util.JsonLenient.*;
 
 public class RankUtils
 {
@@ -39,13 +40,13 @@ public class RankUtils
     /** A /user profile's v3 card of {@code bucket} ({@code buckets.<bucket>.v3}); null when absent or not an object. */
     public static JsonObject card(JsonObject profile, String bucket)
     {
-        return JsonLenient.optObject(JsonLenient.optObject(JsonLenient.optObject(profile, "buckets"), bucket), "v3");
+        return optObject(optObject(optObject(profile, "buckets"), bucket), "v3");
     }
 
     /** The {@code division} text of a v3 object (a card, a peak, a shard or board entry); null when absent, blank or not text. */
     public static String division(JsonObject o)
     {
-        String d = o == null ? null : JsonLenient.str(o.get("division"));
+        String d = o == null ? null : str(o.get("division"));
         return d == null || d.trim().isEmpty() ? null : d;
     }
 
@@ -69,18 +70,12 @@ public class RankUtils
     public static String formatTopPercent(long aboveCount, long total)
     {
         if (total <= 0L || aboveCount <= 0L)
-        {
             return "No one yet";
-        }
         double pct = (double) aboveCount / (double) total * 100.0;
         if (pct >= 10.0)
-        {
             return "Top " + String.format(Locale.US, "%.0f%%", pct);
-        }
         if (pct >= 1.0)
-        {
             return "Top " + String.format(Locale.US, "%.1f%%", pct);
-        }
         String twoDp = String.format(Locale.US, "%.2f", pct);
         return "0.00".equals(twoDp) ? "Top <0.01%" : "Top " + twoDp + "%";
     }

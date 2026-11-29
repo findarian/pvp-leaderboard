@@ -81,7 +81,6 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
 
     /** Queues a box: a round's pairing ({@code pairing}), none while "Turn off all visual settings" is ticked, or a
      *  start reminder. */
-    @Override
     public synchronized void show(boolean pairing, String... lines)
     {
         if (pairing && config.turnOffVisuals()) return;
@@ -89,7 +88,6 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
     }
 
     /** Queues a reminder for {@code tournamentId}, with Register when {@code register} is given. */
-    @Override
     public synchronized void remind(String tournamentId, Runnable register, Supplier<String[]> lines)
     {
         add(new Box(false, tournamentId, register, lines));
@@ -97,7 +95,6 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
 
     /** The box whose Register was pressed for {@code tournamentId} gives way to one with {@code lines}, its time from
      *  when it shows; {@code null} closes it. */
-    @Override
     public synchronized void answer(String tournamentId, Supplier<String[]> lines)
     {
         Deque<Box> next = new ArrayDeque<>();
@@ -117,7 +114,6 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
     }
 
     /** Queues an alert, with I'm here when {@code here} is given. */
-    @Override
     public synchronized void alert(Runnable here, String... lines)
     {
         Box b = new Box(false, null, null, () -> lines);
@@ -195,7 +191,6 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
         queue.remove(b);
     }
 
-    @Override
     Dimension draw(Graphics2D g)
     {
         long t = now.getAsLong();
@@ -336,7 +331,6 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
 
     /** The title, the lines and the buttons, solid over the frame: Register, I'm here or a held box's button at the
      *  bottom left when given, Dismiss at the bottom right, and on a reminder Don't show this again left of it. */
-    @Override
     void paintBody(Graphics2D g, int x, int y, String text)
     {
         Box b = shown;
@@ -345,7 +339,7 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
         g.setRenderingHint(KEY_TEXT_ANTIALIASING, VALUE_TEXT_ANTIALIAS_ON);
         lines(g, b.title, FontManager.getRunescapeBoldFont(), TITLE_FG, x, y + PAD / 2);
         lines(g, b.body, FontManager.getRunescapeFont(), BODY_FG, x, y + b.titleH + PAD / 2);
-        FontMetrics fm = g.getFontMetrics(FontManager.getRunescapeBoldFont());
+        var fm = g.getFontMetrics(FontManager.getRunescapeBoldFont());
         int by = y + b.h - PAD - BTN_H, sw = fm.stringWidth(DISMISS) + 2 * PAD, dw = fm.stringWidth(DONT) + 2 * PAD;
         dismissAt = b.held ? null : button(g, x + W - PAD - sw, by, sw, BTN_H, DISMISS);
         dontAt = b.pairing || b.alert ? null : button(g, x + W - 2 * PAD - sw - dw, by, dw, BTN_H, DONT);
@@ -359,7 +353,7 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
     static void lines(Graphics2D g, List<String> lines, Font f, Color c, int x, int top)
     {
         g.setFont(f);
-        FontMetrics fm = g.getFontMetrics();
+        var fm = g.getFontMetrics();
         for (String l : lines)
         {
             boolean red = l.startsWith(TfsWatch.RED);

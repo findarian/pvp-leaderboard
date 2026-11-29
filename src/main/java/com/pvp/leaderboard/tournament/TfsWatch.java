@@ -1,5 +1,6 @@
 package com.pvp.leaderboard.tournament;
 
+import lombok.*;
 import com.google.gson.*;
 import java.util.*;
 import java.util.function.*;
@@ -7,7 +8,6 @@ import net.runelite.api.*;
 import net.runelite.api.coords.*;
 import net.runelite.api.events.*;
 import net.runelite.api.gameval.*;
-import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.widgets.Widget;
@@ -17,6 +17,7 @@ import net.runelite.client.game.*;
 import net.runelite.client.util.*;
 import static com.pvp.leaderboard.util.JsonLenient.*;
 import static net.runelite.api.GrandExchangeOfferState.*;
+import static java.lang.Math.*;
 
 /** The running Team From Scratch event's gate, gains, drops, deaths, uses, sales, bank and trades, sent through
  *  {@link TfsSvc}. A use is a change of form - an inventory or worn slot that holds another item after a tick than
@@ -24,6 +25,7 @@ import static net.runelite.api.GrandExchangeOfferState.*;
  *  for what no key take, pickup, drop, death, deposit, withdrawal, trade, sell offer or move between the carried
  *  containers accounts for. Drops, pick-ups and a death's losses carry the tile the items lay on; a drop before the start
  *  is the gate's. */
+@RequiredArgsConstructor
 public final class TfsWatch
 {
     static final int[] KEYS = {ItemID.WILDY_LOOT_KEY0, ItemID.WILDY_LOOT_KEY1, ItemID.WILDY_LOOT_KEY2,
@@ -91,19 +93,10 @@ public final class TfsWatch
     private int tick, lootTick = -9, pullTick = -9, tradeTick = -9, dead = -99, settle, retry, boxes, bankTick;
     private boolean pullBank, box, fresh, deadWild, deposit, banking;
 
-    public TfsWatch(Client client, IntUnaryOperator canon, TfsSvc svc, TfsSvc.Hold hold, IntPredicate odd)
-    {
-        this.client = client;
-        this.canon = canon;
-        this.svc = svc;
-        this.hold = hold;
-        this.odd = odd;
-    }
-
     @Subscribe(priority = 1)
     public void onGameStateChanged(GameStateChanged e)
     {
-        GameState s = e.getGameState();
+        var s = e.getGameState();
         if (s == GameState.LOGGED_IN)
         {
             if (fresh) settle = SETTLE_TICKS;
@@ -129,7 +122,7 @@ public final class TfsWatch
     {
         int id = e.getContainerId();
         Item[] items = items(e.getItemContainer());
-        Map<Integer, Integer> now = count(items);
+        var now = count(items);
         if (id == InventoryID.INV || id == InventoryID.WORN || id == InventoryID.LOOTING_BAG) carry(id, items);
         else if (id == InventoryID.BANK) bank(now);
         else if (id == TRADE_OTHER) trade = now;
@@ -137,7 +130,7 @@ public final class TfsWatch
         for (int i = 0; i < 5; i++)
         {
             if (id != KEY_INVS[i]) continue;
-            Map<Integer, Integer> was = keys.put(i, now);
+            var was = keys.put(i, now);
             if (was != null) diff(was, now, map(), taken.computeIfAbsent(i, k -> map()));
         }
     }
@@ -230,8 +223,8 @@ public final class TfsWatch
     @Subscribe
     public void onGrandExchangeOfferChanged(GrandExchangeOfferChanged e)
     {
-        GrandExchangeOffer o = e.getOffer();
-        GrandExchangeOfferState s = o.getState();
+        var o = e.getOffer();
+        var s = o.getState();
         if (s == EMPTY && client.getGameState() != GameState.LOGGED_IN) return;
         long[] cur = {o.getItemId(), o.getTotalQuantity(), o.getPrice(), o.getQuantitySold(), o.getSpent()}, was = offers.put(e.getSlot(), cur);
         if (s != SELLING && s != SOLD && s != CANCELLED_SELL) return;
@@ -322,7 +315,7 @@ public final class TfsWatch
             lines = null;
             return;
         }
-        JsonObject f = svc.team(tid);
+        var f = svc.team(tid);
         int world = optInt(f, "world", 0);
         String starts = TfsSvc.startsIn(f, now.getAsLong());
         Player me = client.getLocalPlayer();
@@ -332,7 +325,7 @@ public final class TfsWatch
         {
             retry = tick + RETRY_TICKS;
             svc.start(tid);
-            ItemContainer b = client.getItemContainer(InventoryID.BANK);
+            var b = client.getItemContainer(InventoryID.BANK);
             bank = b == null ? null : count(b.getItems());
             gated = null;
             lines = null;
@@ -358,7 +351,7 @@ public final class TfsWatch
 
     private boolean empty(int id)
     {
-        ItemContainer c = client.getItemContainer(id);
+        var c = client.getItemContainer(id);
         return c == null ? !fresh && settle == 0 : count(c.getItems()).isEmpty();
     }
 
@@ -405,7 +398,7 @@ public final class TfsWatch
             if (lost != null && victim[i] != null) lost.forEach((id, q) -> add(took, id, take(gain, id, q)));
             if (!took.isEmpty()) svc.entry(tid, "key", json(took), victim[i], kill[i], false, null);
             if (take(loss, KEYS[i], 1) == 0) continue;
-            Map<Integer, Integer> left = keys.remove(i);
+            var left = keys.remove(i);
             if (victim[i] != null && left != null && !left.isEmpty() && tick - pullTick <= 2)
             {
                 svc.entry(tid, "key", json(left), victim[i], kill[i], pullBank, null);
@@ -416,9 +409,9 @@ public final class TfsWatch
         }
         despawn.forEach((id, q) ->
         {
-            for (Object[] f : floor)
+            for (var f : floor)
             {
-                int m = wild && (int) f[0] == id ? take(gain, id, Math.min(q, (int) f[1])) : 0;
+                int m = wild && (int) f[0] == id ? take(gain, id, min(q, (int) f[1])) : 0;
                 if (m == 0) continue;
                 f[1] = (int) f[1] - m;
                 q -= m;
@@ -458,11 +451,11 @@ public final class TfsWatch
         for (int c : new int[]{InventoryID.INV, InventoryID.WORN})
         {
             Item[] was = start.get(c), cur = carry.get(c);
-            for (int i = 0; was != null && i < Math.min(was.length, cur.length); i++)
+            for (int i = 0; was != null && i < min(was.length, cur.length); i++)
             {
                 int a = id(was[i]), b = id(cur[i]), q = was[i].getQuantity();
                 if (a < 0 || b < 0 || a == b || q != cur[i].getQuantity()) continue;
-                int n = take(loss, a, Math.min(q, gain.getOrDefault(b, 0) - picked.getOrDefault(b, 0)));
+                int n = take(loss, a, min(q, gain.getOrDefault(b, 0) - picked.getOrDefault(b, 0)));
                 take(gain, b, n);
                 if (n > 0) svc.use(tid, a, b, n);
             }
@@ -488,8 +481,8 @@ public final class TfsWatch
      *  one {@code src} frame per tile. */
     private void drops(String tid, String src, Map<Integer, Integer> from)
     {
-        Map<Integer, Integer> gone = map();
-        spawn.forEach((id, q) -> add(gone, id, take(from, id, Math.min(q, drop.getOrDefault(id, 0)))));
+        var gone = map();
+        spawn.forEach((id, q) -> add(gone, id, take(from, id, min(q, drop.getOrDefault(id, 0)))));
         tiles(gone, spawnAt).forEach((at, m) -> svc.drop(tid, src, json(m), at));
     }
 
@@ -510,7 +503,7 @@ public final class TfsWatch
     private void loot(Collection<ItemStack> items, String src, String who, long when)
     {
         if (counting() == null || !wild()) return;
-        for (ItemStack s : items) floor.add(new Object[]{canon.applyAsInt(s.getId()), s.getQuantity(), src, who, when, now.getAsLong()});
+        for (var s : items) floor.add(new Object[]{canon.applyAsInt(s.getId()), s.getQuantity(), src, who, when, now.getAsLong()});
     }
 
     private void bank(Map<Integer, Integer> now)
@@ -555,7 +548,7 @@ public final class TfsWatch
 
     private Map<Integer, Integer> count(Item[] items)
     {
-        Map<Integer, Integer> m = map();
+        var m = map();
         for (Item i : items) if (id(i) >= 0) add(m, id(i), i.getQuantity());
         return m;
     }
@@ -579,7 +572,7 @@ public final class TfsWatch
     /** Up to {@code q} of {@code id} out of {@code m}; how many were there. */
     static <K> int take(Map<K, Integer> m, K id, int q)
     {
-        int n = Math.min(q, m.getOrDefault(id, 0));
+        int n = min(q, m.getOrDefault(id, 0));
         if (n <= 0) return 0;
         if (m.merge(id, -n, Integer::sum) == 0) m.remove(id);
         return n;
@@ -587,16 +580,16 @@ public final class TfsWatch
 
     private static void diff(Map<Integer, Integer> was, Map<Integer, Integer> now, Map<Integer, Integer> up, Map<Integer, Integer> down)
     {
-        now.forEach((id, q) -> add(up, id, Math.max(0, q - was.getOrDefault(id, 0))));
-        was.forEach((id, q) -> add(down, id, Math.max(0, q - now.getOrDefault(id, 0))));
+        now.forEach((id, q) -> add(up, id, max(0, q - was.getOrDefault(id, 0))));
+        was.forEach((id, q) -> add(down, id, max(0, q - now.getOrDefault(id, 0))));
     }
 
     private static JsonArray json(Map<Integer, Integer> m)
     {
-        JsonArray a = new JsonArray();
+        var a = new JsonArray();
         m.forEach((id, q) ->
         {
-            JsonArray p = new JsonArray();
+            var p = new JsonArray();
             p.add(id);
             p.add(q);
             a.add(p);

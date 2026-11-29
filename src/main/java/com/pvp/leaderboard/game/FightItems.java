@@ -1,23 +1,19 @@
 package com.pvp.leaderboard.game;
 
+import lombok.*;
 import com.google.gson.*;
 import com.pvp.leaderboard.tournament.*;
 import net.runelite.api.*;
 import net.runelite.api.gameval.InventoryID;
 
 /** The worn items, the inventory and the rune pouch's runes: an item id and a count per slot. */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FightItems
 {
     public final int tick;
     /** Both the worn items and the inventory were sent by the game. */
     public final boolean whole;
     private final JsonObject json = new JsonObject();
-
-    private FightItems(int tick, boolean whole)
-    {
-        this.tick = tick;
-        this.whole = whole;
-    }
 
     /** Read on the client thread, stamped {@code tick}; null when the read fails. An empty slot is -1, 0, and so is
      *  every slot of a container the game has not sent; the pouch is read only while the inventory holds one. */
@@ -26,11 +22,11 @@ public final class FightItems
         try
         {
             ItemContainer w = client.getItemContainer(InventoryID.WORN), c = client.getItemContainer(InventoryID.INV);
-            FightItems f = new FightItems(tick, w != null && c != null);
+            var f = new FightItems(tick, w != null && c != null);
             JsonArray inv = slots(c, 28), pouch = new JsonArray();
             boolean carried = false;
             for (int s = 0; s < 56; s += 2) carried |= GearKit.POUCH_IDS.contains(inv.get(s).getAsInt());
-            EnumComposition e = carried ? client.getEnum(GearWatcher.POUCH_ENUM) : null;
+            var e = carried ? client.getEnum(GearWatcher.POUCH_ENUM) : null;
             for (int k = 0; e != null && k < 6; k++)
             {
                 int type = client.getVarbitValue(GearWatcher.POUCH_TYPES[k]), qty = client.getVarbitValue(GearWatcher.POUCH_COUNTS[k]);
@@ -54,7 +50,7 @@ public final class FightItems
 
     private static JsonArray slots(ItemContainer c, int n)
     {
-        JsonArray a = new JsonArray();
+        var a = new JsonArray();
         for (int s = 0; s < n; s++)
         {
             Item i = c == null ? null : c.getItem(s);

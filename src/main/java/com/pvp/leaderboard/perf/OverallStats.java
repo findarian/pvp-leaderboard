@@ -1,6 +1,7 @@
 package com.pvp.leaderboard.perf;
 
 import java.util.*;
+import static java.lang.Math.*;
 
 /** The Overall stats box's numbers, as running totals: the fights, wins, losses, ties and your net v3 change, then each
  *  side's ten stats. Off-pray, Offensive prayer and Hits on robes are their summed parts with that percentage
@@ -24,8 +25,8 @@ final class OverallStats
 
     static OverallStats of(List<FightLog.Fight> fights)
     {
-        OverallStats s = new OverallStats();
-        for (FightLog.Fight f : fights) s.add(f, 1);
+        var s = new OverallStats();
+        for (var f : fights) s.add(f, 1);
         return s;
     }
 
@@ -85,9 +86,9 @@ final class OverallStats
             out[i] = t[3] < 0.5 ? "-" : i == 3 ? (t[1] < 0.5 ? "-" : FightsPanel.shown(3, magic(t)))
                 : i == 9 ? FightsPanel.shown(9, specials(t))
                 : RATIOS.contains(i) ? (t[2] < 1e-9 ? "-"
-                    : Math.round(t[0]) + "/" + Math.round(t[2]) + " (" + Math.round(100 * t[0] / t[2]) + "%)")
-                : i == 5 ? String.valueOf(Math.round(t[0] / t[3]))
-                : PARTS[i] == 1 ? num(t[0] / t[3]) : num(t[0] / t[3]) + " (" + Math.round(t[2] / t[3]) + (i == 7 ? "%)" : ")");
+                    : round(t[0]) + "/" + round(t[2]) + " (" + round(100 * t[0] / t[2]) + "%)")
+                : i == 5 ? String.valueOf(round(t[0] / t[3]))
+                : PARTS[i] == 1 ? num(t[0] / t[3]) : num(t[0] / t[3]) + " (" + round(t[2] / t[3]) + (i == 7 ? "%)" : ")");
         }
         return out;
     }
@@ -100,11 +101,11 @@ final class OverallStats
     {
         String[] s = shown(side), out = new String[PARTS.length];
         Arrays.fill(out, "-");
-        if (!"-".equals(s[0])) out[0] = Math.round(sum[side][0][0]) + "/" + Math.round(sum[side][0][2]);
+        if (!"-".equals(s[0])) out[0] = round(sum[side][0][0]) + "/" + round(sum[side][0][2]);
         out[1] = s[1];
         out[2] = s[2];
         if (!"-".equals(s[3])) out[3] = magic(sum[side][3]);
-        if (!"-".equals(s[6])) out[6] = Math.round(100 * sum[side][6][0] / sum[side][6][2]) + "/100";
+        if (!"-".equals(s[6])) out[6] = round(100 * sum[side][6][0] / sum[side][6][2]) + "/100";
         if (!"-".equals(s[7])) out[7] = s[7].replace(" (", "/").replace("%)", "");
         if (!"-".equals(s[9])) out[9] = specials(sum[side][9]);
         return out;
@@ -113,13 +114,13 @@ final class OverallStats
     /** Summed special attacks as one fight's "off/total/lost/robes". */
     private static String specials(double[] t)
     {
-        return Math.round(t[0]) + "/" + Math.round(t[1]) + "/" + Math.round(t[4]) + "/" + Math.round(t[2]);
+        return round(t[0]) + "/" + round(t[1]) + "/" + round(t[4]) + "/" + round(t[2]);
     }
 
     /** Summed magic hits as one fight's "h/a/e". */
     private static String magic(double[] t)
     {
-        return Math.round(t[0]) + "/" + Math.round(t[1]) + "/" + t[2];
+        return round(t[0]) + "/" + round(t[1]) + "/" + t[2];
     }
 
     /** {@code side}'s expected damage per fight with its ghost barrage part per fight added, and that part; NaN for
@@ -142,7 +143,7 @@ final class OverallStats
     /** An average as shown: whole from 10 up, else one decimal, without a trailing ".0". */
     static String num(double v)
     {
-        String s = v >= 10 ? String.valueOf(Math.round(v)) : String.format(Locale.ROOT, "%.1f", v);
+        String s = v >= 10 ? String.valueOf(round(v)) : String.format(Locale.ROOT, "%.1f", v);
         return s.endsWith(".0") ? s.substring(0, s.length() - 2) : s;
     }
 

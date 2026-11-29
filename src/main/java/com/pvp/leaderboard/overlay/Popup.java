@@ -6,6 +6,7 @@ import net.runelite.client.ui.*;
 import net.runelite.client.ui.overlay.*;
 import org.slf4j.*;
 import static java.awt.RenderingHints.*;
+import static java.lang.Math.*;
 
 /**
  * The OSRS Collection-Log pop-up frame of the plugin-disable
@@ -60,7 +61,6 @@ abstract class Popup extends Overlay
         setPriority(Overlay.PRIORITY_HIGH);
     }
 
-    @Override
     public Dimension render(Graphics2D g)
     {
         // Any throwable from the pop-up is logged once with the pop-up's
@@ -92,18 +92,12 @@ abstract class Popup extends Overlay
     {
         float share;
         if (elapsedMs < FADE_IN_MS)
-        {
             share = (float) elapsedMs / FADE_IN_MS;
-        }
         else if (elapsedMs > totalMs - FADE_OUT_MS)
-        {
             share = 1f - (float) (elapsedMs - (totalMs - FADE_OUT_MS)) / FADE_OUT_MS;
-        }
         else
-        {
             share = 1f;
-        }
-        return Math.max(0f, Math.min(1f, share));
+        return max(0f, min(1f, share));
     }
 
     /** Paints the frame, {@code height} tall with a {@code titleBarHeight} title bar, at {@code alpha}, centred at the
@@ -111,12 +105,12 @@ abstract class Popup extends Overlay
      *  {@code null} without a canvas. */
     Dimension paint(Graphics2D g, float alpha, String text, int height, int titleBarHeight)
     {
-        Dimension canvas = client.getRealDimensions();
+        var canvas = client.getRealDimensions();
         if (canvas == null) return null;
-        int x = client.isResized() ? Math.max(0, (canvas.width - width) / 2)
-            : client.getViewportXOffset() + Math.max(0, (client.getViewportWidth() - width) / 2);
+        int x = client.isResized() ? max(0, (canvas.width - width) / 2)
+            : client.getViewportXOffset() + max(0, (client.getViewportWidth() - width) / 2);
 
-        Composite prevComposite = g.getComposite();
+        var prevComposite = g.getComposite();
         Stroke prevStroke = g.getStroke();
         Font prevFont = g.getFont();
         Object prevAA = g.getRenderingHint(KEY_ANTIALIASING);
@@ -164,7 +158,7 @@ abstract class Popup extends Overlay
         g.setColor(OUTER_OUTLINE);
         g.drawRect(x - 1, y - 1, w + 1, h + 1);
         g.setFont(FontManager.getRunescapeBoldFont());
-        FontMetrics fm = g.getFontMetrics();
+        var fm = g.getFontMetrics();
         g.setColor(TITLE_FG);
         g.drawString(label, x + (w - fm.stringWidth(label)) / 2, y + (h + fm.getAscent()) / 2 - 2);
         return new Rectangle(x, y, w, h);

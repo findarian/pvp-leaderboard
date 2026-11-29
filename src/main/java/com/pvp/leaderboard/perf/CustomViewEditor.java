@@ -4,6 +4,8 @@ import com.pvp.leaderboard.ui.*;
 import java.awt.*;
 import java.util.function.*;
 import javax.swing.*;
+import static javax.swing.BorderFactory.*;
+import static com.pvp.leaderboard.ui.Ui.*;
 
 /** Custom View's editor: an example card with a tick box at the left of each of its rows, an unticked row drawn faded,
  *  then Confirm and Cancel. */
@@ -15,7 +17,6 @@ final class CustomViewEditor extends JPanel
     /** A tick box 10 px square: a white square, with a tick in it while ticked. */
     private static final Icon BOX = new Icon()
     {
-        @Override
         public void paintIcon(Component c, Graphics g, int x, int y)
         {
             g.setColor(Color.WHITE);
@@ -27,13 +28,11 @@ final class CustomViewEditor extends JPanel
             }
         }
 
-        @Override
         public int getIconWidth()
         {
             return 10;
         }
 
-        @Override
         public int getIconHeight()
         {
             return 10;
@@ -50,19 +49,17 @@ final class CustomViewEditor extends JPanel
         super(new BorderLayout(0, 4));
         setOpaque(false);
         ticks = saved.clone();
-        Component[] rows = card.getComponents();
+        var rows = card.getComponents();
         card.removeAll();
-        card.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Color.WHITE),
-            BorderFactory.createEmptyBorder(4, 1, 6, 1)));
+        card.setBorder(createCompoundBorder(createLineBorder(Color.WHITE),
+            createEmptyBorder(4, 1, 6, 1)));
         JPanel top = new JPanel(new BorderLayout());
         top.setOpaque(false);
-        top.setBorder(BorderFactory.createEmptyBorder(0, BOX.getIconWidth() + 1, 0, 0));
+        top.setBorder(createEmptyBorder(0, BOX.getIconWidth() + 1, 0, 0));
         top.add(rows[0]);
-        card.add(Ui.left(top));
+        card.add(left(top));
         for (int r = 0; r < ticks.length; r++)
-        {
             card.add(row(r, r == PerfLook.RECORD ? record : rows[r < PerfLook.RECORD ? r + 1 : r]));
-        }
         card.setName("perf-example");
         add(card, BorderLayout.NORTH);
         JPanel buttons = new JPanel(new GridLayout(1, 2, 4, 0));
@@ -77,7 +74,6 @@ final class CustomViewEditor extends JPanel
     {
         JPanel shown = new JPanel(new BorderLayout())
         {
-            @Override
             protected void paintChildren(Graphics g)
             {
                 if (!ticks[r]) ((Graphics2D) g).setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, .3f));
@@ -86,9 +82,9 @@ final class CustomViewEditor extends JPanel
         };
         shown.setOpaque(false);
         shown.add(content);
-        JCheckBox box = new JCheckBox(BOX, ticks[r]);
+        var box = new JCheckBox(BOX, ticks[r]);
         box.setOpaque(false);
-        box.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 1));
+        box.setBorder(createEmptyBorder(0, 0, 0, 1));
         box.addItemListener(e ->
         {
             ticks[r] = box.isSelected();
@@ -98,13 +94,13 @@ final class CustomViewEditor extends JPanel
         line.setOpaque(false);
         line.add(box, BorderLayout.WEST);
         line.add(shown);
-        return Ui.left(line);
+        return left(line);
     }
 
     private static JButton button(String text, Runnable press)
     {
         JButton b = new JButton(text);
-        b.setFont(Ui.smallFont());
+        b.setFont(smallFont());
         b.setMargin(new Insets(2, 2, 2, 2));
         b.setFocusPainted(false);
         b.addActionListener(e -> press.run());

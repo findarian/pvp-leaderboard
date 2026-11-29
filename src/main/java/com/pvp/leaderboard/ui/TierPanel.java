@@ -102,7 +102,6 @@ public class TierPanel extends RowsPanel
      * {@code setSize} + {@code doLayout} instead of pumping resize events,
      * and there's no window where the text is sized for a stale width.
      */
-    @Override
     public void doLayout()
     {
         fit.refit(getWidth());
@@ -115,7 +114,7 @@ public class TierPanel extends RowsPanel
         selectedBucket = bucketKey;
         styleBucketBar(bar, bucketKey);
 
-        JsonObject cached = histCache.get(bucketKey);
+        var cached = histCache.get(bucketKey);
         if (cached != null)
         {
             applyHist(cached);
@@ -129,7 +128,7 @@ public class TierPanel extends RowsPanel
         }
 
         setAllValues("…"); // ellipsis = loading
-        CompletableFuture<JsonObject> future = pvpApi.getDistribution(bucketKey);
+        var future = pvpApi.getDistribution(bucketKey);
         if (future == null)
         {
             setAllValues("Unavailable");
@@ -143,9 +142,7 @@ public class TierPanel extends RowsPanel
                 if (bucketKey.equals(selectedBucket)) applyHist(hist);
             }
             else if (bucketKey.equals(selectedBucket))
-            {
                 setAllValues("Unavailable");
-            }
         })).exceptionally(ex ->
         {
             SwingUtilities.invokeLater(() ->
@@ -160,9 +157,9 @@ public class TierPanel extends RowsPanel
     private void applyHist(JsonObject dist)
     {
         Map<String, Long> counts = new HashMap<>();
-        for (JsonElement e : optArray(dist, "distribution"))
+        for (var e : optArray(dist, "distribution"))
         {
-            JsonObject o = e.isJsonObject() ? e.getAsJsonObject() : null;
+            var o = e.isJsonObject() ? e.getAsJsonObject() : null;
             String rank = o == null ? null : str(o.get("rank"));
             if (rank != null) counts.merge(rank, Math.max(0L, optLong(o, "count", 0)), Long::sum);
         }
@@ -180,10 +177,8 @@ public class TierPanel extends RowsPanel
 
     private void setAllValues(String text)
     {
-        for (JComponent[] row : fit.rows)
-        {
+        for (var row : fit.rows)
             ((JLabel) row[2]).setText(text);
-        }
         fit.refit(getWidth());
     }
 }

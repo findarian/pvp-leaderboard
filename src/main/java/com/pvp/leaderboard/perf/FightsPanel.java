@@ -15,6 +15,11 @@ import java.util.function.BooleanSupplier;
 import javax.swing.*;
 import javax.swing.Timer;
 import net.runelite.client.config.*;
+import static java.lang.Math.*;
+import static javax.swing.SwingUtilities.*;
+import static javax.swing.BorderFactory.*;
+import static com.pvp.leaderboard.ui.Ui.*;
+import static javax.swing.Box.*;
 
 /** The Performance tab: every stored fight, merged and filtered in memory, as cards 50 at a time (Individual fights)
  *  or as the Overall stats box; and the sync. A new fight adds one card; a filter change rebuilds once, after a short
@@ -33,18 +38,7 @@ public class FightsPanel extends JPanel
         "HP healed", "Hits on robes", "KO chances", "Ghost barrages", "Special Attacks"};
     static final String[] SHORT = {"OP", "eD", "D", "M", "P", "HP", "rH", "KO", "GB", "SA"};
     /** Each row's description on hover, the ten rows in order, then MMR Change. */
-    static final String[] TIPS = {
-        "Off-pray: attacks made while the defender was not praying against that attack's style. Shown as off-prayer attacks / all attacks (%).",
-        "Expected damage: the average damage the attacks should have dealt, from each one's accuracy and max hit with both players' gear and prayers (the opponent's levels and prayers are assumed). In brackets: your ghost barrages' part, then the difference from the other side.",
-        "Damage: the damage dealt. Yours: your own hits on the opponent, with their poison, venom and burn. The opponent's: every hit on you in this fight. In brackets: the difference from the other side.",
-        "Magic luck: magic attacks that did not splash / all magic attacks. The % compares those hits with the number expected from each cast's accuracy: over 100% is lucky, under 100% unlucky.",
-        "Offensive prayer: your attacks made with that style's offensive prayer on (Piety, Ultimate Strength or Zeal; Rigour, Deadeye or Eagle Eye; Augury, Mystic Vigour or Mystic Might) / all your attacks. The opponent's prayers cannot be seen, so theirs shows 100% est.",
-        "HP healed: every rise in your hitpoints during the fight, from food, potions, spells or anything else. Only yours can be seen.",
-        "Hits on robes: melee and ranged attacks taken while wearing a body or legs with no ranged defence / all melee and ranged attacks taken. Lower is better.",
-        "KO chances: attacks that could have ended the fight, then the chance the target should have died from them: each one's chance to land and roll at least the hitpoints left, combined.",
-        "Ghost barrages: your barrages that gave magic experience without the spell's animation showing, with their expected damage in brackets. Only yours can be seen.",
-        "Special Attacks: special attacks made while the defender was not praying against them / all special attacks. In brackets: the expected damage lost to prayer, then the melee and ranged specials on a defender in robes / all specials (some weapons count robes the other way).",
-        "MMR Change: your rating change from this fight, once the leaderboard has recorded it."};
+    static final String[] TIPS = SearchHelp.lines("row-tips.txt");
     /** Whether the player is in combat with a player: no row description shows then. */
     private static volatile BooleanSupplier combat = () -> false;
     /** Per row: 1 when the higher value is better, -1 when the lower is, 0 when the row is not compared by one number
@@ -61,8 +55,8 @@ public class FightsPanel extends JPanel
     private final FightStore store;
     private final ConfigManager config;
     // SYNC: private final Grab grab;
-    private final JPanel bar, view = new JPanel(new BorderLayout()), cards = Ui.column(), list = Ui.column(), box = Ui.column(),
-        filters = Ui.column();
+    private final JPanel bar, view = new JPanel(new BorderLayout()), cards = column(), list = column(), box = column(),
+        filters = column();
     private final JButton more = new JButton("Show 50 more"), toggle = new JButton("Show filters");
     // SYNC: private final JButton grabButton = new JButton("Sync from PvP Leaderboard");
     // SYNC: private final JLabel caption = text("", Font.PLAIN, Ui.MUTED), grabLine = text("", Font.PLAIN, null);
@@ -76,7 +70,7 @@ public class FightsPanel extends JPanel
     /** Overall stats' periods, each rolling back from now (All Time: none). */
     static final String[] PERIODS = {"Today", "Week", "Month", "Year", "All Time"};
     private static final long[] PERIOD_SECONDS = {86_400L, 7 * 86_400L, 30 * 86_400L, 365 * 86_400L, 0};
-    private final JPanel periods = new JPanel(new GridBagLayout()), overall = Ui.column();
+    private final JPanel periods = new JPanel(new GridBagLayout()), overall = column();
     /** The period Overall stats counts, in seconds back from now (0: all time). */
     private long period;
     private final FightFilter filter = new FightFilter();
@@ -97,28 +91,28 @@ public class FightsPanel extends JPanel
         this.store = store;
         this.config = config;
         // SYNC: this.grab = grab;
-        bar = Ui.bucketBar("perf-views", "perf-view", 1, 2, new String[]{"Individual fights", "Overall stats"}, this::show);
-        JPanel top = Ui.column();
-        top.add(Ui.left(bar));
+        bar = bucketBar("perf-views", "perf-view", 1, 2, new String[]{"Individual fights", "Overall stats"}, this::show);
+        JPanel top = column();
+        top.add(left(bar));
         toggle.setName("perf-filters");
-        toggle.setFont(Ui.smallFont());
+        toggle.setFont(smallFont());
         toggle.setMargin(new Insets(2, 2, 2, 2));
         toggle.setFocusPainted(false);
         toggle.addActionListener(e -> toggled());
-        top.add(Ui.left(Ui.pin(toggle)));
+        top.add(left(pin(toggle)));
         // SYNC: grabButton.setName("perf-grab");
         // SYNC: grabButton.setMargin(new Insets(2, 2, 2, 2));
         // SYNC: grabButton.addActionListener(e -> grab.click());
         // SYNC: caption.setName("perf-grab-caption");
-        // SYNC: Ui.wrap(caption, CAPTION);
+        // SYNC: wrap(caption, CAPTION);
         // SYNC: grabLine.setName("perf-grab-line");
-        // SYNC: top.add(Ui.left(Ui.pin(grabButton)));
-        // SYNC: top.add(Ui.left(caption));
-        // SYNC: top.add(Ui.left(grabLine));
+        // SYNC: top.add(left(pin(grabButton)));
+        // SYNC: top.add(left(caption));
+        // SYNC: top.add(left(grabLine));
         names.setName("perf-as");
         styles.setName("perf-style");
         styles.addItem("All styles");
-        for (StreakBucket b : StreakBucket.values()) styles.addItem(b.label);
+        for (var b : StreakBucket.values()) styles.addItem(b.label);
         rank.setName("perf-rank");
         rank.addItem("Any");
         for (int i = 0; i < 7; i++) rank.addItem(FightFilter.TIERS[i]);
@@ -127,9 +121,9 @@ public class FightsPanel extends JPanel
         partials.setForeground(Color.WHITE);
         custom.setName("perf-custom");
         custom.setForeground(Color.WHITE);
-        for (JCheckBox box : new JCheckBox[]{partials, custom})
+        for (var box : new JCheckBox[]{partials, custom})
         {
-            box.setFont(Ui.smallFont());
+            box.setFont(smallFont());
             box.setIconTextGap(1);
             box.setMargin(new Insets(2, 0, 2, 0));
         }
@@ -148,7 +142,7 @@ public class FightsPanel extends JPanel
         });
         recent.setName("perf-recent");
         recent.setEditable(true);
-        for (ItemSelectable c : new ItemSelectable[]{names, styles, rank, show, partials}) c.addItemListener(e -> filtered());
+        for (var c : new ItemSelectable[]{names, styles, rank, show, partials}) c.addItemListener(e -> filtered());
         recent.addActionListener(e -> recent());
         filters.add(field("Played as", names));
         filters.add(field("Style", styles));
@@ -158,47 +152,44 @@ public class FightsPanel extends JPanel
         JPanel checks = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         checks.setOpaque(false);
         checks.add(partials);
-        checks.add(Box.createHorizontalStrut(2));
+        checks.add(createHorizontalStrut(2));
         checks.add(custom);
-        top.add(Ui.left(filters));
-        top.add(Ui.left(Ui.pin(checks)));
+        top.add(left(filters));
+        top.add(left(pin(checks)));
         search.setName("perf-search");
-        search.setFont(Ui.smallFont());
+        search.setFont(smallFont());
         search.putClientProperty("JTextField.placeholderText", "Search players");
         search.setToolTipText("<html>Click a fight to show only that player; click again to show all<br>Click FAQ to see all search"
             + " commands you can use</html>");
         search.getDocument().addDocumentListener(new javax.swing.event.DocumentListener()
         {
-            @Override
             public void insertUpdate(javax.swing.event.DocumentEvent e)
             {
                 filtered();
             }
 
-            @Override
             public void removeUpdate(javax.swing.event.DocumentEvent e)
             {
                 filtered();
             }
 
-            @Override
             public void changedUpdate(javax.swing.event.DocumentEvent e)
             {
                 filtered();
             }
         });
-        top.add(Box.createVerticalStrut(4));
-        top.add(Ui.left(Ui.pin(search)));
+        top.add(createVerticalStrut(4));
+        top.add(left(pin(search)));
         filters("true".equals(config.getConfiguration(GROUP, FILTERS)));
         add(top, BorderLayout.NORTH);
         add(view, BorderLayout.CENTER);
         list.setName("perf-fights");
         box.setName("perf-overall");
-        Ui.cardStyle(box);
+        cardStyle(box);
         more.setName("perf-more");
         more.addActionListener(e -> page(limit += PAGE));
-        cards.add(Ui.left(list));
-        cards.add(Ui.left(more));
+        cards.add(left(list));
+        cards.add(left(more));
         box.setBackground(PerfLook.CARD);
         box.setBorder(outlined());
         for (int i = 0; i < PERIODS.length; i++)
@@ -206,11 +197,11 @@ public class FightsPanel extends JPanel
             String label = PERIODS[i];
             JButton b = new JButton(label);
             b.setName("perf-period");
-            b.setFont(Ui.smallFont());
+            b.setFont(smallFont());
             b.setMargin(new Insets(2, 0, 2, 0));
             b.setFocusPainted(false);
             b.addActionListener(e -> period(label, true));
-            GridBagConstraints at = new GridBagConstraints();
+            var at = new GridBagConstraints();
             at.gridx = i;
             at.weightx = 1;
             at.fill = GridBagConstraints.HORIZONTAL;
@@ -219,15 +210,15 @@ public class FightsPanel extends JPanel
         }
         periods.setOpaque(false);
         overall.setOpaque(false);
-        overall.add(Ui.left(Ui.pin(periods)));
-        overall.add(Box.createVerticalStrut(4));
-        overall.add(Ui.left(box));
+        overall.add(left(pin(periods)));
+        overall.add(createVerticalStrut(4));
+        overall.add(left(box));
         readSettings();
         String chosen = config.getConfiguration(GROUP, PERIOD);
         period(chosen == null ? PERIODS[4] : chosen, false);
-        store.setListener(f -> SwingUtilities.invokeLater(() -> changed(f)));
-        addPropertyChangeListener("graphicsConfiguration", e -> SwingUtilities.invokeLater(this::relayout));
-        // SYNC: grab.setListener(() -> SwingUtilities.invokeLater(this::grabLine));
+        store.setListener(f -> invokeLater(() -> changed(f)));
+        addPropertyChangeListener("graphicsConfiguration", e -> invokeLater(this::relayout));
+        // SYNC: grab.setListener(() -> invokeLater(this::grabLine));
         // SYNC: addHierarchyListener(e -> {
             // SYNC: if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && isShowing()) grab.opened();
         // SYNC: });
@@ -246,7 +237,7 @@ public class FightsPanel extends JPanel
     private static void invalidateAll(Container c)
     {
         c.invalidate();
-        for (Component k : c.getComponents()) if (k instanceof Container) invalidateAll((Container) k);
+        for (var k : c.getComponents()) if (k instanceof Container) invalidateAll((Container) k);
     }
 
     /** Custom View's editor, shown in the view's place; null while closed. */
@@ -259,11 +250,11 @@ public class FightsPanel extends JPanel
      *  sample's, every row shown (a dash for a style not known), with Overall stats' wins, losses and ties for it. */
     private void edit()
     {
-        FightLog.Fight f = merged.isEmpty() ? FightStore.parse(CustomViewEditor.SAMPLE) : merged.get(0);
-        StreakBucket b = StreakBucket.forKey(f.style);
-        OverallStats o = new OverallStats();
+        var f = merged.isEmpty() ? FightStore.parse(CustomViewEditor.SAMPLE) : merged.get(0);
+        var b = StreakBucket.forKey(f.style);
+        var o = new OverallStats();
         o.add(f, 1);
-        JComponent c = card(f.result, when(f.endSec) + (f.marks.contains("s") ? SYNCED : ""), f.world > 0 ? "W" + f.world
+        var c = card(f.result, when(f.endSec) + (f.marks.contains("s") ? SYNCED : ""), f.world > 0 ? "W" + f.world
             : null, b == null ? "-" : b.label, or(f.self), or(f.rank), f.opponent, or(f.oppRank), f.mine, f.theirs,
             mmr(f.change));
         editor = new CustomViewEditor((JComponent) c.getComponent(0), lined(vs(text("Wins: " + count(o.wins), Font.PLAIN,
@@ -272,7 +263,7 @@ public class FightsPanel extends JPanel
         rowNames = new JComboBox<>(PvPLeaderboardConfig.RowNames.values());
         rowNames.setName("perf-row-names");
         rowNames.setSelectedItem(shownNames());
-        editing = Ui.column();
+        editing = column();
         editing.add(field("Row names", rowNames));
         editing.add(editor);
         show(boxShown ? "overall stats" : INDIVIDUAL);
@@ -287,7 +278,7 @@ public class FightsPanel extends JPanel
             if (ticks[r] != PerfLook.rows[r]) config.setConfiguration(GROUP, PerfLook.ROW_KEYS[r], String.valueOf(ticks[r]));
         }
         PerfLook.rows = ticks;
-        PvPLeaderboardConfig.RowNames n = (PvPLeaderboardConfig.RowNames) rowNames.getSelectedItem();
+        var n = (PvPLeaderboardConfig.RowNames) rowNames.getSelectedItem();
         if (n != shownNames()) config.setConfiguration(GROUP, "perfRowNames", n.name());
         PerfLook.shortNames = n == PvPLeaderboardConfig.RowNames.OFF;
         PerfLook.noNames = n == PvPLeaderboardConfig.RowNames.NONE;
@@ -334,7 +325,6 @@ public class FightsPanel extends JPanel
     {
         JPanel p = new JPanel(new Field())
         {
-            @Override
             public Dimension getMaximumSize()
             {
                 return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
@@ -342,7 +332,7 @@ public class FightsPanel extends JPanel
         };
         p.add(text(label, Font.PLAIN, null));
         p.add(control);
-        return Ui.left(p);
+        return left(p);
     }
 
     /** Everything again from the store. */
@@ -378,7 +368,7 @@ public class FightsPanel extends JPanel
         list.add(cardFor(f), 0);
         built++;
         if (filter.recent > 0 && shown.size() > filter.recent) uncount(shown.remove(shown.size() - 1));
-        while (built > Math.min(limit, shown.size())) list.remove(--built);
+        while (built > min(limit, shown.size())) list.remove(--built);
         more.setVisible(shown.size() > built);
         box();
         list.revalidate();
@@ -430,7 +420,7 @@ public class FightsPanel extends JPanel
             uncount(shown.remove(last));
             if (last < built) list.remove(--built);
         }
-        while (built > Math.min(limit, shown.size())) list.remove(--built);
+        while (built > min(limit, shown.size())) list.remove(--built);
     }
 
     /** The shown fight at {@code i} goes; with Most recent N the next kept fight comes in at the end. */
@@ -442,23 +432,23 @@ public class FightsPanel extends JPanel
             list.remove(i);
             built--;
         }
-        FightLog.Fight next = filter.recent > 0 ? nextKept() : null;
+        var next = filter.recent > 0 ? nextKept() : null;
         if (next != null)
         {
             shown.add(next);
             count(next);
         }
         if (shown.isEmpty()) note();
-        while (built < Math.min(limit, shown.size())) list.add(cardFor(shown.get(built++)));
+        while (built < min(limit, shown.size())) list.add(cardFor(shown.get(built++)));
     }
 
     /** {@code f}'s index among the shown fights: after each shown fight that comes before it in the merged list. */
     private int place(FightLog.Fight f)
     {
-        Set<FightLog.Fight> in = Collections.newSetFromMap(new IdentityHashMap<>());
+        var in = Collections.newSetFromMap(new IdentityHashMap<>());
         in.addAll(shown);
         int p = 0;
-        for (FightLog.Fight g : merged)
+        for (var g : merged)
         {
             if (g == f) break;
             if (in.contains(g)) p++;
@@ -480,7 +470,7 @@ public class FightsPanel extends JPanel
     private void count(FightLog.Fight f)
     {
         if (period > 0 && f.endSec < filter.now.getAsLong() - period) return;
-        FightLog.Fight c = new FightLog.Fight(f.endSec, f.opponent, f.result, f.world, f.mine.clone(), f.theirs.clone());
+        var c = new FightLog.Fight(f.endSec, f.opponent, f.result, f.world, f.mine.clone(), f.theirs.clone());
         c.change = f.change;
         counted.put(f, c);
         totals.add(c, 1);
@@ -489,7 +479,7 @@ public class FightsPanel extends JPanel
     /** {@code f} out of the totals, as it was counted. */
     private void uncount(FightLog.Fight f)
     {
-        FightLog.Fight c = counted.remove(f);
+        var c = counted.remove(f);
         if (c != null) totals.add(c, -1);
     }
 
@@ -503,7 +493,7 @@ public class FightsPanel extends JPanel
     private void names()
     {
         known.clear();
-        for (FightLog.Fight f : merged) if (!f.self.isEmpty()) known.putIfAbsent(NameUtils.canonicalKey(f.self), f.self);
+        for (var f : merged) if (!f.self.isEmpty()) known.putIfAbsent(NameUtils.canonicalKey(f.self), f.self);
         Object chosen = names.getSelectedItem();
         quiet = true;
         names.removeAllItems();
@@ -555,13 +545,13 @@ public class FightsPanel extends JPanel
         filter.min = rank.getSelectedIndex() - 1;
         filter.result = FightFilter.RESULTS[show.getSelectedIndex()];
         filter.partials = partials.isSelected();
-        FightQuery q = FightQuery.of(search.getText());
+        var q = FightQuery.of(search.getText());
         filter.search = q.name;
         filter.query = q.test;
         shown = filter.apply(merged);
         totals = new OverallStats();
         counted.clear();
-        for (FightLog.Fight f : shown) count(f);
+        for (var f : shown) count(f);
         list.removeAll();
         built = 0;
         if (shown.isEmpty()) note();
@@ -574,14 +564,14 @@ public class FightsPanel extends JPanel
     {
         list.removeAll();
         built = 0;
-        list.add(Ui.label("perf-note", merged.isEmpty() ? "No fights tracked yet" : "No fights match the filters",
-            Font.ITALIC, Ui.smallFont().getSize2D(), Ui.MUTED));
+        list.add(label("perf-note", merged.isEmpty() ? "No fights tracked yet" : "No fights match the filters",
+            Font.ITALIC, smallFont().getSize2D(), Ui.MUTED));
     }
 
     /** The cards up to {@code to}, after those built. */
     private void page(int to)
     {
-        while (built < Math.min(to, shown.size())) list.add(cardFor(shown.get(built++)));
+        while (built < min(to, shown.size())) list.add(cardFor(shown.get(built++)));
         more.setVisible(shown.size() > built);
         list.revalidate();
         list.repaint();
@@ -609,16 +599,12 @@ public class FightsPanel extends JPanel
         box.add(vs(text("Overall stats", Font.BOLD, Color.WHITE), null,
             text(count(totals.fights) + (totals.fights == 1 ? " fight" : " fights"), Font.PLAIN, Color.WHITE)));
         if (PerfLook.shows(PerfLook.NAMES))
-        {
             box.add(lined(vs(text(filter.self == null ? "All names" : filter.self, Font.BOLD, Color.WHITE), null,
                 text("Opponents", Font.BOLD, Color.WHITE))));
-        }
         if (PerfLook.shows(PerfLook.RECORD))
-        {
             box.add(lined(vs(text("Wins: " + count(totals.wins), Font.PLAIN, Color.WHITE),
                 text("Losses: " + count(totals.losses), Font.PLAIN, Color.WHITE),
                 text("Ties: " + count(totals.ties), Font.PLAIN, Color.WHITE))));
-        }
         if (PerfLook.shows(PerfLook.MMR)) box.add(mmrRow(totals.mmr()));
         String[] mine = totals.mine(), theirs = totals.theirs(), a = totals.compared(0), b = totals.compared(1);
         double[] ea = totals.expected(0), eb = totals.expected(1);
@@ -694,7 +680,7 @@ public class FightsPanel extends JPanel
         tabs(periods, PERIODS[k], 2);
         totals = new OverallStats();
         counted.clear();
-        for (FightLog.Fight f : shown) count(f);
+        for (var f : shown) count(f);
         box();
     }
 
@@ -702,14 +688,14 @@ public class FightsPanel extends JPanel
      *  {@code side} px of space each side of the text. */
     static void tabs(Container bar, String active, int side)
     {
-        for (Component c : bar.getComponents())
+        for (var c : bar.getComponents())
         {
             if (!(c instanceof JButton)) continue;
             JButton b = (JButton) c;
             boolean on = b.getText().equalsIgnoreCase(active);
             b.setForeground(Color.WHITE);
-            b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 3, 0,
-                on ? Ui.ACCENT : Ui.DIVIDER), BorderFactory.createEmptyBorder(2, side, 0, side)));
+            b.setBorder(createCompoundBorder(createMatteBorder(0, 0, 3, 0,
+                on ? Ui.ACCENT : Ui.DIVIDER), createEmptyBorder(2, side, 0, side)));
         }
     }
 
@@ -718,10 +704,10 @@ public class FightsPanel extends JPanel
     {
         JPanel p = new JPanel(new BorderLayout());
         p.setOpaque(false);
-        p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, PerfLook.LINE),
-            BorderFactory.createEmptyBorder(1, 0, 0, 0)));
+        p.setBorder(createCompoundBorder(createMatteBorder(1, 0, 0, 0, PerfLook.LINE),
+            createEmptyBorder(1, 0, 0, 0)));
         p.add(row);
-        return Ui.left(p);
+        return left(p);
     }
 
     private static Color white(Color c)
@@ -801,7 +787,7 @@ public class FightsPanel extends JPanel
     // SYNC: {
         // SYNC: String t = Objects.toString(grab.text(), "");
         // SYNC: grabButton.setEnabled(grab.ready());
-        // SYNC: Ui.wrap(grabLine, t);
+        // SYNC: wrap(grabLine, t);
         // SYNC: grabLine.setVisible(!t.isEmpty());
     // SYNC: }
 
@@ -809,10 +795,9 @@ public class FightsPanel extends JPanel
      *  when a search is in place. */
     private JComponent cardFor(FightLog.Fight f)
     {
-        JComponent c = card(f);
-        MouseAdapter click = new MouseAdapter()
+        var c = card(f);
+        var click = new MouseAdapter()
         {
-            @Override
             public void mouseClicked(MouseEvent e)
             {
                 search.setText(search.getText().trim().isEmpty() ? f.opponent : "");
@@ -827,12 +812,12 @@ public class FightsPanel extends JPanel
     {
         c.addMouseListener(l);
         c.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        if (c instanceof Container) for (Component k : ((Container) c).getComponents()) clickable(k, l);
+        if (c instanceof Container) for (var k : ((Container) c).getComponents()) clickable(k, l);
     }
 
     private static JComponent card(FightLog.Fight f)
     {
-        StreakBucket b = StreakBucket.forKey(f.style);
+        var b = StreakBucket.forKey(f.style);
         return card(f.result, when(f.endSec) + (f.marks.contains("s") ? SYNCED : ""), f.world > 0 ? "W" + f.world : null,
             b == null ? null : b.label, or(f.self), or(f.rank), f.opponent, or(f.oppRank), f.mine, f.theirs, mmr(f.change));
     }
@@ -864,7 +849,7 @@ public class FightsPanel extends JPanel
     public static String change(double v)
     {
         if (Double.isNaN(v)) return "-";
-        double r = Math.round(v * 100) / 100.0;
+        double r = round(v * 100) / 100.0;
         return r == 0 ? "0.00" : String.format(Locale.ROOT, "%+.2f", r);
     }
 
@@ -885,8 +870,8 @@ public class FightsPanel extends JPanel
     static JComponent card(String result, String date, String world, String style, String myName, String myRank,
         String theirName, String theirRank, String[] mine, String[] theirs, String mmr)
     {
-        JPanel c = Ui.column();
-        Ui.cardStyle(c);
+        JPanel c = column();
+        cardStyle(c);
         c.setName("perf-card");
         String res = result.toLowerCase(Locale.ROOT);
         c.setBackground(PerfLook.CARD);
@@ -895,10 +880,8 @@ public class FightsPanel extends JPanel
         c.add(vs(text(date, Font.PLAIN, Color.WHITE), world == null ? null : text(world, Font.PLAIN, Color.WHITE),
             text(r, Font.BOLD, PerfLook.result(res))));
         if ((myRank != null || theirRank != null || style != null) && PerfLook.shows(PerfLook.RANKS))
-        {
             c.add(lined(vs(text(myRank, Font.PLAIN, tint(myRank)),
                 style == null ? null : text(style, Font.PLAIN, Color.WHITE), text(theirRank, Font.PLAIN, tint(theirRank)))));
-        }
         JLabel them = text(theirName, Font.BOLD, tint(theirRank));
         them.setName("perf-opponent");
         if (PerfLook.shows(PerfLook.NAMES)) c.add(lined(vs(text(myName, Font.BOLD, tint(myRank)), null, them)));
@@ -926,9 +909,9 @@ public class FightsPanel extends JPanel
         if (mmr != null && PerfLook.shows(PerfLook.MMR)) c.add(mmrRow(mmr));
         JPanel spaced = new JPanel(new BorderLayout());
         spaced.setOpaque(false);
-        spaced.setBorder(BorderFactory.createEmptyBorder(0, 0, GAP_BETWEEN, 0));
-        spaced.add(Ui.pin(c));
-        return Ui.pin(Ui.left(spaced));
+        spaced.setBorder(createEmptyBorder(0, 0, GAP_BETWEEN, 0));
+        spaced.add(pin(c));
+        return pin(left(spaced));
     }
 
     /** The space under each card, so each one's outline stands apart. */
@@ -937,8 +920,8 @@ public class FightsPanel extends JPanel
     /** A card's and the box's edge: a thin white outline, then the card's padding inside it. */
     private static javax.swing.border.Border outlined()
     {
-        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Color.WHITE),
-            BorderFactory.createEmptyBorder(4, 6, 6, 6));
+        return createCompoundBorder(createLineBorder(Color.WHITE),
+            createEmptyBorder(4, 6, 6, 6));
     }
 
     /** Row {@code i}'s name between {@code left} and {@code right}: in full when the three fit one line, else short
@@ -975,7 +958,6 @@ public class FightsPanel extends JPanel
     /** A label whose hover never shows while the player is in combat with a player. */
     static class Tip extends JLabel
     {
-        @Override
         public String getToolTipText(MouseEvent e)
         {
             return combat.getAsBoolean() ? null : super.getToolTipText(e);
@@ -1004,7 +986,7 @@ public class FightsPanel extends JPanel
             this.full = full;
             this.brief = brief;
             this.tip = tip;
-            setFont(getFont().deriveFont(Font.PLAIN, Ui.smallFont().getSize2D()));
+            setFont(getFont().deriveFont(Font.PLAIN, smallFont().getSize2D()));
             setForeground(Color.WHITE);
         }
 
@@ -1020,7 +1002,7 @@ public class FightsPanel extends JPanel
 
     private static JLabel text(String s, int style, Color fg)
     {
-        JLabel l = Ui.font(new Tip(), style, Ui.smallFont().getSize2D());
+        JLabel l = font(new Tip(), style, smallFont().getSize2D());
         l.setText(s == null ? "" : s);
         if (fg != null) l.setForeground(fg);
         return l;
@@ -1038,19 +1020,17 @@ public class FightsPanel extends JPanel
         int l = left.getPreferredSize().width, r = right.getPreferredSize().width;
         int m = mid == null ? 0 : mid.getPreferredSize().width;
         if (l + m + r + 2 * GAP <= WIDTH) return line(left, mid, right);
-        JPanel lines = Ui.column();
+        JPanel lines = column();
         lines.setOpaque(false);
         if (mid != null) lines.add(line(null, mid, null));
         if (l + r + GAP <= WIDTH)
-        {
             lines.add(line(left, null, right));
-        }
         else
         {
             lines.add(line(left, null, null));
             lines.add(line(null, null, right));
         }
-        return Ui.left(lines);
+        return left(lines);
     }
 
     private static JPanel line(JLabel left, JLabel mid, JLabel right)
@@ -1061,43 +1041,38 @@ public class FightsPanel extends JPanel
         p.add(mid == null ? new JLabel() : mid);
         if (right != null) right.setHorizontalAlignment(SwingConstants.RIGHT);
         p.add(right == null ? new JLabel() : right);
-        return Ui.left(p);
+        return left(p);
     }
 
     /** One line of three labels: the first at the left edge, the last at the right edge, the middle one centred or
      *  moved just enough to clear a long value beside it; a row's name fitted to the room between them. */
     private static final class Line implements LayoutManager
     {
-        @Override
         public void addLayoutComponent(String name, Component c)
         {
         }
 
-        @Override
         public void removeLayoutComponent(Component c)
         {
         }
 
-        @Override
         public Dimension preferredLayoutSize(Container p)
         {
             int w = 2 * GAP, h = 0;
-            for (Component c : p.getComponents())
+            for (var c : p.getComponents())
             {
-                Dimension d = c.getPreferredSize();
+                var d = c.getPreferredSize();
                 w += d.width;
-                h = Math.max(h, d.height);
+                h = max(h, d.height);
             }
             return new Dimension(w, h);
         }
 
-        @Override
         public Dimension minimumLayoutSize(Container p)
         {
             return preferredLayoutSize(p);
         }
 
-        @Override
         public void layoutContainer(Container p)
         {
             int w = p.getWidth(), h = p.getHeight();
@@ -1107,7 +1082,7 @@ public class FightsPanel extends JPanel
             int m = mid.getPreferredSize().width;
             left.setBounds(0, 0, l, h);
             right.setBounds(w - r, 0, r, h);
-            mid.setBounds(Math.max(l + GAP, Math.min((w - m) / 2, w - r - GAP - m)), 0, m, h);
+            mid.setBounds(max(l + GAP, min((w - m) / 2, w - r - GAP - m)), 0, m, h);
         }
     }
 
@@ -1115,12 +1090,10 @@ public class FightsPanel extends JPanel
      *  by side, the label above the control. */
     private static final class Field implements LayoutManager
     {
-        @Override
         public void addLayoutComponent(String name, Component c)
         {
         }
 
-        @Override
         public void removeLayoutComponent(Component c)
         {
         }
@@ -1131,26 +1104,23 @@ public class FightsPanel extends JPanel
             return p.getComponent(0).getPreferredSize().width + 6 + p.getComponent(1).getPreferredSize().width > PANEL;
         }
 
-        @Override
         public Dimension preferredLayoutSize(Container p)
         {
             Dimension l = p.getComponent(0).getPreferredSize(), c = p.getComponent(1).getPreferredSize();
-            return stacked(p) ? new Dimension(Math.min(PANEL, Math.max(l.width, c.width)), l.height + 2 + c.height)
-                : new Dimension(l.width + 6 + c.width, Math.max(l.height, c.height));
+            return stacked(p) ? new Dimension(min(PANEL, max(l.width, c.width)), l.height + 2 + c.height)
+                : new Dimension(l.width + 6 + c.width, max(l.height, c.height));
         }
 
-        @Override
         public Dimension minimumLayoutSize(Container p)
         {
             return preferredLayoutSize(p);
         }
 
-        @Override
         public void layoutContainer(Container p)
         {
             Component label = p.getComponent(0), control = p.getComponent(1);
             Dimension l = label.getPreferredSize(), c = control.getPreferredSize();
-            int w = p.getWidth(), h = Math.max(l.height, c.height);
+            int w = p.getWidth(), h = max(l.height, c.height);
             if (stacked(p))
             {
                 label.setBounds(0, 0, l.width, l.height);
@@ -1235,7 +1205,7 @@ public class FightsPanel extends JPanel
     /** An off-pray value's % as shown: its hits over its attacks, whole, rounded half up; 0 with no attacks. */
     private static int percent(int[] v)
     {
-        return v[1] > 0 ? (int) Math.round(v[0] * 100.0 / v[1]) : 0;
+        return v[1] > 0 ? (int) round(v[0] * 100.0 / v[1]) : 0;
     }
 
     /** Row {@code i}'s value as compared: expected damage and damage as numbers, magic hits as the luck % shown,
@@ -1247,13 +1217,9 @@ public class FightsPanel extends JPanel
         {
             if ((i == 1 || i == 2) && p.length == 1) return Double.parseDouble(p[0]);
             if (i == 3 && p.length == 3 && Double.parseDouble(p[2]) > 0)
-            {
-                return Math.round(Integer.parseInt(p[0]) / Double.parseDouble(p[2]) * 100);
-            }
+                return round(Integer.parseInt(p[0]) / Double.parseDouble(p[2]) * 100);
             if (i == 6 && p.length == 2 && Double.parseDouble(p[1]) > 0)
-            {
                 return Double.parseDouble(p[0]) / Double.parseDouble(p[1]);
-            }
             if (i == 7 && p.length == 2) return Double.parseDouble(p[1]);
         }
         catch (NumberFormatException e)
@@ -1291,7 +1257,7 @@ public class FightsPanel extends JPanel
             if (i == 3 && p.length == 3)
             {
                 double expected = Double.parseDouble(p[2]);
-                return p[0] + "/" + p[1] + (expected > 0 ? " (" + Math.round(Integer.parseInt(p[0]) / expected * 100) + "%)" : "");
+                return p[0] + "/" + p[1] + (expected > 0 ? " (" + round(Integer.parseInt(p[0]) / expected * 100) + "%)" : "");
             }
             if (i == 7 && p.length == 2) return p[0] + " (" + p[1] + "%)";
             if (i == 8 && p.length == 2) return p[0] + " (" + p[1] + ")";

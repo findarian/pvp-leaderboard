@@ -14,6 +14,7 @@ import javax.annotation.*;
 import javax.inject.*;
 import lombok.extern.slf4j.*;
 import okhttp3.*;
+import static java.lang.Math.*;
 
 /**
  * Single-connection socket lifecycle owner. Maintains exactly one
@@ -275,7 +276,7 @@ public final class SocketMgr
             // every time the user types during a backoff.
             return false;
         }
-        final String wire;
+        String wire;
         try
         {
             wire = SocketProtocol.encode(gson, cmd, data);
@@ -309,7 +310,7 @@ public final class SocketMgr
      *  count as 1). */
     static long retryDelayMs(int attempt, double r)
     {
-        return between(1_000L, Math.min(60_000L, 1_000L << Math.min(Math.max(1, attempt), 6)), r);
+        return between(1_000L, min(60_000L, 1_000L << min(max(1, attempt), 6)), r);
     }
 
     /** Retry delay after an HTTP 401 on $connect: 30 to 90 s. */
@@ -326,8 +327,8 @@ public final class SocketMgr
     private static long between(long lo, long hi, double r)
     {
         if (hi <= lo) return lo;
-        double c = Double.isNaN(r) ? 0.0 : Math.max(0.0, Math.min(1.0, r));
-        return lo + Math.round(c * (hi - lo));
+        double c = Double.isNaN(r) ? 0.0 : max(0.0, min(1.0, r));
+        return lo + round(c * (hi - lo));
     }
 
     // ---------------------------------------------------------------
@@ -341,11 +342,9 @@ public final class SocketMgr
     private OkHttpClient pingingClient()
     {
         if (pingingClient == null)
-        {
             pingingClient = sharedHttp.newBuilder()
                 .pingInterval(30, TimeUnit.SECONDS)
                 .build();
-        }
         return pingingClient;
     }
 
@@ -380,9 +379,7 @@ public final class SocketMgr
     {
         long now = clock.getAsLong();
         while (!openTimes.isEmpty() && now - openTimes.peekFirst() >= 60_000L)
-        {
             openTimes.removeFirst();
-        }
         if (openTimes.size() >= OPEN_BURST)
         {
             scheduleRetry(false);
@@ -411,9 +408,7 @@ public final class SocketMgr
         if (activeSocket != ws) return false;
         activeSocket = null;
         if (openedAtMs > 0L && clock.getAsLong() - openedAtMs >= STABLE_MS)
-        {
             retryAttempt = 0;
-        }
         openedAtMs = 0L;
         return true;
     }
@@ -421,7 +416,7 @@ public final class SocketMgr
     /** Runs every listener, each isolated from the others' exceptions. */
     private void runAll(List<Runnable> listeners)
     {
-        for (Runnable l : listeners)
+        for (var l : listeners)
         {
             try { l.run(); }
             catch (Exception e)
@@ -447,16 +442,12 @@ public final class SocketMgr
         long now = clock.getAsLong();
         long retryAt = JsonLenient.optLong(data, "retry_at_epoch_ms", 0L);
         if (retryAt <= now) return;
-        long until = Math.min(retryAt, now + MAX_HOLD_MS);
+        long until = min(retryAt, now + MAX_HOLD_MS);
         String cmd = JsonLenient.optString(data, "cmd");
         if (cmd.isEmpty())
-        {
-            holdAllUntil = Math.max(holdAllUntil, until);
-        }
+            holdAllUntil = max(holdAllUntil, until);
         else
-        {
             holdCmdUntil.merge(cmd, until, Math::max);
-        }
     }
 
     private void scheduleResync(WebSocket opened)
@@ -515,7 +506,6 @@ public final class SocketMgr
     /** WebSocket listener — runs on OkHttp's dispatcher thread. */
     private final class Listener extends WebSocketListener
     {
-        @Override
         public void onOpen(WebSocket webSocket, Response response)
         {
             boolean isCurrent;
@@ -527,10 +517,9 @@ public final class SocketMgr
             if (isCurrent) scheduleResync(webSocket);
         }
 
-        @Override
         public void onMessage(WebSocket webSocket, String text)
         {
-            SocketCommand cmd = SocketProtocol.decode(gson, text);
+            var cmd = SocketProtocol.decode(gson, text);
             if (cmd == null)
             {
                 return;
@@ -538,7 +527,6 @@ public final class SocketMgr
             eventBus.fire(cmd.cmd, cmd.data);
         }
 
-        @Override
         public void onClosing(WebSocket webSocket, int code, String reason)
         {
             // Acknowledge server-initiated close cleanly.
@@ -552,7 +540,6 @@ public final class SocketMgr
          *  stale: it must neither clobber the live socket — {@link #send} would
          *  then drop every frame as "no active socket" — nor schedule a
          *  spurious reconnect. */
-        @Override
         public void onClosed(WebSocket webSocket, int code, String reason)
         {
             boolean isCurrent;
@@ -564,7 +551,6 @@ public final class SocketMgr
          *  socket's TCP RST arriving after the name-change replacement). An
          *  HTTP 401 on $connect retries after the auth-refused delay, any
          *  other failure on the backoff. */
-        @Override
         public void onFailure(WebSocket webSocket, Throwable t, @Nullable Response response)
         {
             int status = response == null ? -1 : response.code();

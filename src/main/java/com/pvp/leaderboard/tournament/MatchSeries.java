@@ -58,7 +58,7 @@ public final class MatchSeries
     public static List<String> namesOf(JsonObject o, String key)
     {
         List<String> out = new ArrayList<>();
-        for (JsonElement e : optArray(o, key))
+        for (var e : optArray(o, key))
         {
             String s = str(e);
             if (s != null && !s.trim().isEmpty()) out.add(s.trim());
