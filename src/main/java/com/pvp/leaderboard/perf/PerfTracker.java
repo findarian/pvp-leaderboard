@@ -66,6 +66,8 @@ public class PerfTracker implements FightMonitor.PerfSink
     /** Ticks (21 s) without an attack or hit after which a fight ends as Partial; within them the same opponent's
      *  next attack or hit continues it. */
     private static final int WINDOW = 35;
+    /** Ticks after a fight's result in which an attack on or by its opponent opens no fight. */
+    private static final int AFTER = 5;
     /** How long an ended fight stays in {@link #live}, in ms. */
     private static final long SHOWN_MS = 3000;
     private static final Set<Integer> DAMAGE = new HashSet<>(asList(HitsplatID.DAMAGE_ME, HitsplatID.DAMAGE_ME_ORANGE,
@@ -102,6 +104,8 @@ public class PerfTracker implements FightMonitor.PerfSink
      *  its tick (-1 for none) and size; whether a fall comes on its attack's tick (0) or a tick late (1), from the first
      *  one given to an attack with a special animation, -1 before. */
     private int energy = -1, fallTick = -1, fall, delay = -1;
+    /** The tick each opponent's fight last ended with a result. */
+    private final Map<String, Integer> over = new HashMap<>();
 
     /** An attack animation by the local player on a player, or by a player on the local player. Read a moment later,
      *  once the attack's gear has loaded. A vengeance cast. */
@@ -129,13 +133,15 @@ public class PerfTracker implements FightMonitor.PerfSink
         }
     }
 
+    /** One attack, given to its opponent's fight; none while no fight with them is open and their last result is at
+     *  most {@link #AFTER} ticks away. */
     private synchronized void attack(boolean ours, Player attacker, Player defender, Anim anim, int tick)
     {
         try
         {
             String name = (ours ? defender : attacker).getName(), mine = (ours ? attacker : defender).getName();
             if (mine != null) myName = mine;
-            if (name == null) return;
+            if (name == null || !fights.containsKey(name) && abs(tick - over.getOrDefault(name, -9)) <= AFTER) return;
             var f = open(name, tick);
             boolean fresh = f.me.attacks + f.them.attacks == 0;
             f.attack(ours, attacker, defender, anim, tick, self());
@@ -328,6 +334,7 @@ public class PerfTracker implements FightMonitor.PerfSink
         try
         {
             var f = opponent == null ? null : fights.get(opponent);
+            over.put(opponent, client.getTickCount());
             if (f == null) return null;
             close(f, result, style, "result=" + result);
             return f.values();
@@ -415,6 +422,7 @@ public class PerfTracker implements FightMonitor.PerfSink
         }
         fights.clear();
         splats.clear();
+        over.clear();
         magicXp = hpTick = hpTickBefore = vengTick = hurtTick = energy = fallTick = delay = -1;
         veng = false;
     }
@@ -503,6 +511,7 @@ public class PerfTracker implements FightMonitor.PerfSink
     {
         fights.remove(f.opponent);
         endedAt.put(f, clock.getAsLong());
+        if ("died".equals(result)) over.put(f.opponent, client.getTickCount());
         log.info("[Perf] fight end opponent={} {} my_attacks={} their_attacks={}", f.opponent, reason, f.me.attacks,
             f.them.attacks);
         if (f.me.attacks + f.them.attacks > 0)

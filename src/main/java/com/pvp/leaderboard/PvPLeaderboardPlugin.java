@@ -378,6 +378,11 @@ public class PvPLeaderboardPlugin extends Plugin
 		// streak line; the panel exists from here on and is never nulled.
 		setOnce("killStreakBoxOnDone", "showKillStreakBox", "true");
 		setOnce("fightBoxOneDone", "fightBoxMax", "1");
+		// Once per profile: a stored Text size of Small becomes Medium, and the Box size Compact.
+		if (configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxLookDone") == null
+			&& "SMALL".equals(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxTextSize")))
+			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxTextSize", "MEDIUM");
+		setOnce("fightBoxLookDone", "fightBoxSize", "COMPACT");
 		overlayManager.add(winStreakOverlay);
 		overlayManager.add(fightBoxOverlay);
 		overlayManager.add(tfsBox);

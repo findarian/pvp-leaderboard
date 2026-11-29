@@ -630,7 +630,7 @@ public interface PvPLeaderboardConfig extends Config
 	)
 	default TextSize fightBoxTextSize()
 	{
-		return TextSize.SMALL;
+		return TextSize.MEDIUM;
 	}
 
 	@ConfigItem(
@@ -642,7 +642,7 @@ public interface PvPLeaderboardConfig extends Config
 	)
 	default BoxSize fightBoxSize()
 	{
-		return BoxSize.NORMAL;
+		return BoxSize.COMPACT;
 	}
 
 	@ConfigItem(
