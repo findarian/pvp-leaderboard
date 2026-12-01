@@ -1253,15 +1253,17 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
                 line.add(pts, EAST);
             line.add(left, CENTER);
             JLabel prize = r.prizeGp < 0 ? null : label(prefix + "prize-" + r.rank, gp(r.prizeGp) + " gp" + (r.prizeRandom ? " random draw" : ""), PLAIN, BODY_PT, AMBER);
-            String rec = !r.members.isEmpty() ? (r.banked < 0 ? "" : "Banked " + gp(r.banked) + " gp<br>On people " + gp(max(0, r.gp - r.banked)) + " gp<br>") + r.roster
-                : live ? null : record(r);
+            boolean signed = r.bank != Long.MIN_VALUE;
+            long bk = signed ? r.bank : r.banked;
+            String rec = !r.members.isEmpty() ? (signed || bk >= 0 ? "Banked gp " + gp(bk) + "<br>On people " + gp(signed ? r.gp - bk : max(0, r.gp - bk)) + "<br>" : "")
+                + (r.gained == null ? r.roster : "") : live ? null : record(r);
             JLabel recLine = rec == null ? null : label(prefix + "record-" + r.rank, rec, PLAIN, BODY_PT, MUTED);
             JPanel foot = column();
             foot.setOpaque(false);
             for (var l : new JLabel[]{prize, recLine}) if (l != null) foot.add(l);
             line.add(foot, SOUTH);
             body.add(line);
-            body.rows.add(new BoardPanel.Row(line, left, pts, rank, prize, recLine, rec, me, out, r.streamUrl != null));
+            body.rows.add(new BoardPanel.Row(line, left, pts, rank, prize, recLine, rec, me, out, r.streamUrl != null, r.gained == null ? null : r));
         }
         body.applyPt(maxPt, 0);
         body.revalidate();
@@ -1308,6 +1310,8 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
             final boolean out;
             /** The name links to the player's stream: it is underlined. */
             final boolean link;
+            /** A team row with each member's gp: its members a line each, under its figures. */
+            final StandingsRow tfs;
         }
 
         final List<Row> rows = new ArrayList<>();
@@ -1362,6 +1366,8 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
                 int needed = in.left + in.right + GAP + fit.textWidth(r.left.getText(), r.me ? bold : plain) + fit.textWidth(r.right.getText(), plain);
                 if (r.rank != null) needed += GAP + fit.textWidth(r.rank.getText(), plain);
                 if (needed > usable || r.prize != null && in.left + in.right + fit.textWidth(r.prize.getText(), plain) > usable) return false;
+                Font small = font(min(pt, (int) BODY_PT), false, false, false);
+                if (r.tfs != null && fit.textWidth("<html>" + members(r.tfs, small, 0) + "</html>", small) > usable - in.left - in.right) return false;
             }
             return true;
         }
@@ -1386,13 +1392,28 @@ public class TourneyPanel extends JPanel implements TournamentEventListener
                 {
                     Font small = font((int) min(pt, BODY_PT), false, false, false);
                     r.rec.setFont(small);
-                    r.rec.setText(lines(r.recText, small, usable - in.left - in.right));
+                    int w = usable - in.left - in.right;
+                    r.rec.setText(r.tfs == null ? lines(r.recText, small, w) : "<html>" + r.recText + members(r.tfs, small, w) + "</html>");
                     height += r.rec.getPreferredSize().height;
                 }
                 maxH(r.line, height);
                 total += height;
             }
             appliedHeight = total;
+        }
+
+        /** {@code t}'s members a line each, "Alice (Rune 2) 1.2K"; one too wide for {@code width} px (0: any) at
+         *  {@code f} loses the end of its name. */
+        private String members(StandingsRow t, Font f, int width)
+        {
+            var out = new StringJoiner("<br>");
+            for (int i = 0; i < t.members.size(); i++)
+            {
+                String n = t.members.get(i), rk = t.ranks.get(i), tail = (rk == null ? "" : " (" + rk + ")") + " " + gp(t.gained[i]), s = n + tail;
+                for (int c = n.length(); width > 0 && c > 1 && fit.textWidth(s, f) > width; ) s = n.substring(0, --c) + "..." + tail;
+                out.add(s);
+            }
+            return out.toString();
         }
 
         /** {@code text}'s comma-separated parts on as few lines as fit {@code width} px at {@code f}. */

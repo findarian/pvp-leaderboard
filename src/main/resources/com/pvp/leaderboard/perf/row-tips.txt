@@ -2,10 +2,10 @@ Off-pray: attacks made while the defender was not praying against that attack's 
 Expected damage: the average damage the attacks should have dealt, from each one's accuracy and max hit with both players' gear and prayers (the opponent's levels and prayers are assumed). In brackets: your ghost barrages' part, then the difference from the other side.
 Damage: the damage dealt. Yours: your own hits on the opponent, with their poison, venom and burn. The opponent's: every hit on you in this fight. In brackets: the difference from the other side.
 Magic luck: magic attacks that did not splash / all magic attacks. The % compares those hits with the number expected from each cast's accuracy: over 100% is lucky, under 100% unlucky.
-Offensive prayer: your attacks made with that style's offensive prayer on (Piety, Ultimate Strength or Zeal; Rigour, Deadeye or Eagle Eye; Augury, Mystic Vigour or Mystic Might) / all your attacks. The opponent's prayers cannot be seen, so theirs shows 100% est.
-HP healed: every rise in your hitpoints during the fight, from food, potions, spells or anything else. Only yours can be seen.
+Offensive prayer: your attacks made with that style's offensive prayer on (Piety, Ultimate Strength or Zeal; Rigour, Deadeye or Eagle Eye; Augury, Mystic Vigour or Mystic Might) / all your attacks. The opponent's prayers cannot be seen, so theirs shows 100% est. until their own figure arrives after the fight.
+HP healed: every rise in your hitpoints during the fight, from food, potions, spells or anything else. Theirs shows once their own figure arrives after the fight.
 Hits on robes: melee and ranged attacks taken while wearing a body or legs with no ranged defence / all melee and ranged attacks taken. Lower is better.
 KO chances: attacks that could have ended the fight, then the chance the target should have died from them: each one's chance to land and roll at least the hitpoints left, combined.
-Ghost barrages: your barrages that gave magic experience without the spell's animation showing, with their expected damage in brackets. Only yours can be seen.
+Ghost barrages: your barrages that gave magic experience without the spell's animation showing, with their expected damage in brackets. Theirs, their expected damage only, shows on a synced fight.
 Special Attacks: special attacks made while the defender was not praying against them / all special attacks. In brackets: the expected damage lost to prayer, then the melee and ranged specials on a defender in robes / all specials (some weapons count robes the other way).
 MMR Change: your rating change from this fight, once the leaderboard has recorded it.

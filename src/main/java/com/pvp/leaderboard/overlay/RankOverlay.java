@@ -225,7 +225,7 @@ public class RankOverlay extends Overlay
     /** The setting of {@code n}'s kind is on: "Show +GP text" for a +GP text, else "Show MMR Change". */
     private boolean on(MmrNotice n)
     {
-        return n.gp > 0 ? config.showTfsGpText() : config.showMmrChangeNotification();
+        return !config.turnOffVisuals() && (n.gp > 0 ? config.showTfsGpText() : config.showMmrChangeNotification());
     }
 
     private synchronized void queueNotice(MmrNotice notification)

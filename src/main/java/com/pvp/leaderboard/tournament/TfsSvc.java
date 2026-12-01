@@ -266,9 +266,17 @@ public final class TfsSvc
     }
 
     /** {@code tid}'s team shows below 0 before its end while the player carries a charged item. */
+    /** What {@code tid}'s queued bank and trade frames change its banked gp by. */
+    private long banks(String tid)
+    {
+        return queued(tid, "tfs/bank") + queued(tid, "tfs/trade");
+    }
+
     private synchronized boolean over(String tid)
     {
-        return !ended(tid) && optLong(teamOf(team(tid)), "total", 0L) + pending(tid) < 0 && tid.equals(mine)
+        var t = teamOf(team(tid));
+        long f = t != null && t.has("bank") ? optLong(t, "bank", 0L) + banks(tid) : optLong(t, "total", 0L) + pending(tid);
+        return !ended(tid) && f < 0 && tid.equals(mine)
             && chg.values().stream().anyMatch(q -> q > 0);
     }
 
@@ -402,6 +410,22 @@ public final class TfsSvc
         return s > 0 ? "Starts in " + s / 60 + ":" + s % 60 / 10 + s % 10 : null;
     }
 
+    /** The running event's time to its end, "h:mm:ss" and "m:ss" under an hour; {@code null} from the end, or without one. */
+    public String clock()
+    {
+        long e = ends(active()), s = (e - now.getAsLong() + 999L) / 1000L, m = s % 3600 / 60;
+        return e > 0 && s > 0 ? (s < 3600 ? "" + m : s / 3600 + ":" + m / 10 + m % 10) + ":" + s % 60 / 10 + s % 10 : null;
+    }
+
+    /** A prepot's charge in {@code tid}: a use frame with {@code fee} and no uses, 10,000 gp off at once. */
+    public void fee(String tid, String what)
+    {
+        var d = id(tid);
+        d.add("items", new JsonArray());
+        d.addProperty("fee", what);
+        queue("tfs/use", d, -10_000L, -10_000L);
+    }
+
     /** The player's gains: the server's figure and the entries it has not counted yet. */
     public long gained(String tid)
     {
@@ -416,8 +440,11 @@ public final class TfsSvc
         if (tid == null || other(tid)) return null;
         JsonObject f = team(tid), t = teamOf(f), me = optObject(f, "me");
         long p = pending(tid);
-        List<String> l = new ArrayList<>(List.of(gp("You", optLong(me, "gained", 0L) - optLong(me, "withdrawn", 0L) + p),
-            gp(optString(t, "name"), optLong(t, "total", 0L) + p)));
+        long b = banks(tid);
+        List<String> l = new ArrayList<>(List.of(gp("You", optLong(me, "gained", 0L) - optLong(me, "withdrawn", 0L) + p)));
+        if (t.has("gp")) l.addAll(List.of(gp(optString(t, "name") + " total", optLong(t, "gp", 0L) + p - b),
+            gp("Banked gp anyone can withdraw", optLong(t, "bank", 0L) + b)));
+        else l.add(gp(optString(t, "name"), optLong(t, "total", 0L) + p));
         if (over(tid)) l.add("please deposit to below your teams gained gp");
         if (ended(tid)) l.add("Event over, nothing more counts");
         return l.toArray(new String[0]);
@@ -593,6 +620,8 @@ public final class TfsSvc
             f.add("me", d.get("me"));
             var t = teamOf(f);
             if (t != null) t.addProperty("total", optLong(t, "total", 0L) + optLong(d, "team", 0L));
+            if (t != null && t.has("gp"))
+                for (String k : new String[]{"gp", "bank"}) t.addProperty(k, optLong(t, k, 0L) + optLong(d, k, 0L));
             f.addProperty("seq", seq);
             teams.put(tid, f);
         }
@@ -628,7 +657,7 @@ public final class TfsSvc
         price(optObject(d, "price"));
         if (live(d) && !optBool(d, "other", false))
         {
-            if (told.add(tid)) notice("You're " + optString(teamOf(d), "name"), null);
+            if (told.add(tid) && started(tid)) notice("You're " + optString(teamOf(d), "name"), null);
             opening(tid);
         }
         pump();

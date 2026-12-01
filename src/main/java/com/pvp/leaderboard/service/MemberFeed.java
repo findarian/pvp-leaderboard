@@ -56,7 +56,7 @@ public class MemberFeed
      */
     public void onLogin()
     {
-        if (!config.enableWhitelistRanks())
+        if (!config.enableWhitelistRanks() || config.turnOffVisuals())
         {
             return;
         }

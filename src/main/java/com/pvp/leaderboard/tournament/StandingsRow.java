@@ -37,6 +37,12 @@ public final class StandingsRow
     public final long banked;
     /** Its members, each with their rank from {@code ranks} when it has one: "Alice (Rune 2), Bob". */
     public final String roster;
+    /** Its signed banked gp ({@code bank}), {@code Long.MIN_VALUE} without it. */
+    public final long bank;
+    /** Its members' ranks, {@code null} for none, in the order of {@link #members}. */
+    public final List<String> ranks = new ArrayList<>();
+    /** Its members' gp gained ({@code gained}), in the order of {@link #members}; {@code null} unless a number each. */
+    public final long[] gained;
     private static final Pattern STREAM = Pattern.compile("[tk]:[A-Za-z0-9_]{1,25}");
 
     private StandingsRow(JsonObject o, int fallbackRank, List<String> tierLabels)
@@ -64,16 +70,23 @@ public final class StandingsRow
         team = g != Long.MIN_VALUE;
         gp = team ? g : -1L;
         banked = optLong(o, "banked", -1L);
-        JsonArray names = optArray(o, "members"), ranks = optArray(o, "ranks");
+        bank = optLong(o, "bank", Long.MIN_VALUE);
+        JsonArray names = optArray(o, "members"), rk = optArray(o, "ranks"), gs = optArray(o, "gained");
         var who = new StringJoiner(", ");
+        long[] got = new long[names.size()];
+        boolean each = gs.size() == names.size();
         for (int i = 0; i < names.size(); i++)
         {
-            String m = str(names.get(i)), r = i < ranks.size() ? str(ranks.get(i)) : null;
+            String m = str(names.get(i)), r = i < rk.size() ? str(rk.get(i)) : null;
             if (m == null || m.trim().isEmpty()) continue;
+            each = each && gs.get(i).isJsonPrimitive() && gs.get(i).getAsJsonPrimitive().isNumber();
+            if (each) got[members.size()] = gs.get(i).getAsLong();
             members.add(m.trim());
+            ranks.add(r);
             who.add(r == null ? m.trim() : m.trim() + " (" + r + ")");
         }
         roster = who.toString();
+        gained = each && !members.isEmpty() ? Arrays.copyOf(got, members.size()) : null;
     }
 
     /** The payload's {@code tier_labels} in order, a non-string entry as {@code null}; empty when absent. */

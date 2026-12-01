@@ -41,9 +41,10 @@ public class FightsPanel extends JPanel
     static final String[] TIPS = SearchHelp.lines("row-tips.txt");
     /** Whether the player is in combat with a player: no row description shows then. */
     private static volatile BooleanSupplier combat = () -> false;
-    /** Per row: 1 when the higher value is better, -1 when the lower is, 0 when the row is not compared by one number
-     *  (Off-pray and Special Attacks have their own rules, {@link #offPray} and {@link #specialsTones}). */
-    private static final int[] BETTER = {0, 1, 1, 1, 0, 0, -1, 1, 0, 0};
+    /** Per row: 1 when the higher value is better (Ghost barrages by their expected-damage part), -1 when the lower is,
+     *  0 when the row is not compared by one number (Off-pray and Offensive prayer, and Special Attacks, have their own
+     *  rules, {@link #offPray} and {@link #specialsTones}; HP healed is not compared). */
+    private static final int[] BETTER = {0, 1, 1, 1, 0, 0, -1, 1, 1, 0};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.ROOT);
     /** The width a card's lines fit in: the side panel's 225 px less its padding and the card's. */
     static final int WIDTH = 190;
@@ -901,8 +902,10 @@ public class FightsPanel extends JPanel
             {
                 String m = at(mine, i), t = at(theirs, i);
                 Color[] tone = tones(i, m, t);
-                left = text(shown(i, m), Font.PLAIN, white(tone[0]));
-                right = text(shownTheirs(i, t), Font.PLAIN, white(tone[1]));
+                // Offensive prayer with its %, as Off-pray
+                int k = i == 4 ? 0 : i;
+                left = text(shown(k, m), Font.PLAIN, white(tone[0]));
+                right = text(i == 4 && "-".equals(t) ? EST : shownTheirs(k, t), Font.PLAIN, white(tone[1]));
             }
             c.add(lined(vs(left, rowLabel(i, left, right), right)));
         }
@@ -1135,10 +1138,10 @@ public class FightsPanel extends JPanel
     }
 
     /** Row {@code i}'s two value colours: green for the better side, red for the worse; none when the row is not
-     *  compared, the two are equal or either cannot be read. Off-pray: {@link #offPray}. */
+     *  compared, the two are equal or either cannot be read. Off-pray and Offensive prayer: {@link #offPray}. */
     static Color[] tones(int i, String mine, String theirs)
     {
-        if (i == 0) return offPray(mine, theirs);
+        if (i == 0 || i == 4) return offPray(mine, theirs);
         if (i == 9) return specialsTones(mine, theirs);
         double a = score(i, mine), b = score(i, theirs);
         if (BETTER[i] == 0 || Double.isNaN(a) || Double.isNaN(b) || a == b) return new Color[2];
@@ -1146,7 +1149,7 @@ public class FightsPanel extends JPanel
             : new Color[]{PerfLook.worse(), PerfLook.better()};
     }
 
-    /** Off-pray's two colours from each side's hits and its % as shown: the better colour for the side ahead on at
+    /** Off-pray's (and Offensive prayer's) two colours from each side's hits and its % as shown: the better colour for the side ahead on at
      *  least one and behind on neither, the worse for the other; the mixed one on both otherwise; none when either cannot
      *  be read. */
     private static Color[] offPray(String mine, String theirs)
@@ -1209,7 +1212,8 @@ public class FightsPanel extends JPanel
     }
 
     /** Row {@code i}'s value as compared: expected damage and damage as numbers, magic hits as the luck % shown,
-     *  hits on robes as a share, KO chances as their total %; NaN when it cannot be read. */
+     *  hits on robes as a share, KO chances as their total %, ghost barrages as their expected-damage part; NaN when it
+     *  cannot be read. */
     static double score(int i, String raw)
     {
         String[] p = raw == null ? new String[0] : raw.split("/");
@@ -1221,6 +1225,7 @@ public class FightsPanel extends JPanel
             if (i == 6 && p.length == 2 && Double.parseDouble(p[1]) > 0)
                 return Double.parseDouble(p[0]) / Double.parseDouble(p[1]);
             if (i == 7 && p.length == 2) return Double.parseDouble(p[1]);
+            if (i == 8 && p.length > 0) return Double.parseDouble(p[p.length - 1]);
         }
         catch (NumberFormatException e)
         {
@@ -1230,10 +1235,11 @@ public class FightsPanel extends JPanel
     }
 
     /** The opponent's stored value as shown: as {@link #shown}, the offensive prayer the client cannot see as the
-     *  estimate. */
+     *  estimate, ghost barrages held as their expected-damage part alone in brackets. */
     static String shownTheirs(int i, String raw)
     {
-        return i == 4 && "-".equals(raw) ? EST : shown(i, raw);
+        return i == 4 && "-".equals(raw) ? EST : i == 8 && raw.indexOf('/') < 0 && FightMerge.number(raw) ? "(" + raw + ")"
+            : shown(i, raw);
     }
 
     /** A stored value as shown: off-pray with its % ("0/0" with no attacks), magic hits with their luck, KO chances and

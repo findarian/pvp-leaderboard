@@ -35,10 +35,9 @@ public class MenuHandler
     public void refreshMenu()
     {
         try {
-            if (config.enablePvpLookupMenu())
+            menuManager.removePlayerMenuItem("PvP lookup");
+            if (config.enablePvpLookupMenu() && !config.turnOffVisuals())
                 menuManager.addPlayerMenuItem("PvP lookup");
-            else
-                menuManager.removePlayerMenuItem("PvP lookup");
         } catch (Exception ignore) {}
     }
 

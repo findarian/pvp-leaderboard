@@ -17,7 +17,7 @@ import static java.lang.Math.*;
 
 /** Each live fight in a box of its own below the kill streak box, on the cards' very dark grey at Background opacity,
  *  above the game's interfaces: both names (You and Opponent with Hide usernames), then the chosen rows with the values
- *  and colours of the fight's card, a thin line above each; by the box's own Row names, a row's full name where it fits
+ *  and colours of the fight's card, a thin line above each while Row lines is on; by the box's own Row names, a row's full name where it fits
  *  the box, else (or with Shortened or Box size Compact) its short one, and none with Off. Text size: RuneScape Small,
  *  RuneScape or RuneScape Small at twice its size; Compact: a 1 px frame, no gap between rows, 2 px beside a name. */
 @Singleton
@@ -78,7 +78,7 @@ public class FightBoxOverlay extends OverlayPanel
                 config.fightBoxMagicLuck(), config.fightBoxOffensivePrayer(), config.fightBoxHpHealed(),
                 config.fightBoxRobeHits(), config.fightBoxKoChances(), config.fightBoxGhostBarrages(),
                 config.fightBoxSpecialAttacks()};
-            boolean hide = config.fightBoxHideUsernames();
+            boolean hide = config.fightBoxHideUsernames(), lines = config.fightBoxRowLines();
             String you = hide ? "You" : self;
             var size = config.fightBoxTextSize();
             boolean large = size == PvPLeaderboardConfig.TextSize.LARGE, medium = size == PvPLeaderboardConfig.TextSize.MEDIUM;
@@ -115,7 +115,7 @@ public class FightBoxOverlay extends OverlayPanel
                     Side[] s = sides(f, i);
                     String label = none ? "" : !brief && wide(fm, s, FightsPanel.LABELS[i], gap) <= w ? FightsPanel.LABELS[i]
                         : FightsPanel.SHORT[i];
-                    box.getChildren().add(new Row(s[0], label, s[1]).spaced(gap, compact));
+                    box.getChildren().add(new Row(s[0], label, s[1], lines).spaced(gap, compact));
                 }
                 panelComponent.getChildren().add(box);
             }
@@ -213,13 +213,8 @@ public class FightBoxOverlay extends OverlayPanel
                 new Side(new String[]{right}, new Color[]{white(tone[1])}), false);
         }
 
-        /** A stat row: a line above it, the label white. */
-        Row(Side left, String mid, Side right)
-        {
-            this(left, mid, right, true);
-        }
-
-        private Row(Side left, String mid, Side right, boolean line)
+        /** A stat row: a line above it when {@code line}, the label white. */
+        Row(Side left, String mid, Side right, boolean line)
         {
             this.left = left;
             this.right = right;

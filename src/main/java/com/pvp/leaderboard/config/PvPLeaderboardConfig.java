@@ -254,7 +254,7 @@ public interface PvPLeaderboardConfig extends Config
 	@ConfigItem(
 		keyName = "turnOffVisuals",
 		name = "Turn off all visual settings",
-		description = "Turns off every rank, box, outline, pop-up, chat line and PvP lookup. The side panel and match submission keep working. Reopen the settings to see the boxes below change.",
+		description = "Hides every rank, box, outline, pop-up, chat line and PvP lookup while ticked; the settings below keep their choices. The side panel and match submission keep working.",
 		position = -1
 	)
 	default boolean turnOffVisuals()
@@ -660,11 +660,23 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "fightBoxRowLines",
+		name = "Row lines",
+		description = "A thin line above each row",
+		section = fightBoxSection,
+		position = 7
+	)
+	default boolean fightBoxRowLines()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "fightBoxOffPray",
 		name = "Off-pray",
 		description = "Attacks your target was not praying against",
 		section = fightBoxSection,
-		position = 7
+		position = 8
 	)
 	default boolean fightBoxOffPray()
 	{
@@ -676,7 +688,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Expected damage",
 		description = "Average damage of the attacks, from gear and prayers",
 		section = fightBoxSection,
-		position = 8
+		position = 9
 	)
 	default boolean fightBoxExpectedDamage()
 	{
@@ -688,7 +700,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Damage",
 		description = "Damage dealt",
 		section = fightBoxSection,
-		position = 9
+		position = 10
 	)
 	default boolean fightBoxDamage()
 	{
@@ -700,7 +712,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Magic luck",
 		description = "Magic attacks that hit, against the expected number",
 		section = fightBoxSection,
-		position = 10
+		position = 11
 	)
 	default boolean fightBoxMagicLuck()
 	{
@@ -712,7 +724,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Offensive prayer",
 		description = "Your attacks with the right offensive prayer on",
 		section = fightBoxSection,
-		position = 11
+		position = 12
 	)
 	default boolean fightBoxOffensivePrayer()
 	{
@@ -724,7 +736,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "HP healed",
 		description = "Your hitpoints healed",
 		section = fightBoxSection,
-		position = 12
+		position = 13
 	)
 	default boolean fightBoxHpHealed()
 	{
@@ -736,7 +748,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Hits on robes",
 		description = "Melee and ranged attacks taken while wearing robes",
 		section = fightBoxSection,
-		position = 13
+		position = 14
 	)
 	default boolean fightBoxRobeHits()
 	{
@@ -748,7 +760,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "KO chances",
 		description = "Attacks that could have ended the fight, with the total chance",
 		section = fightBoxSection,
-		position = 14
+		position = 15
 	)
 	default boolean fightBoxKoChances()
 	{
@@ -760,7 +772,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Ghost barrages",
 		description = "Your barrages cast without an animation",
 		section = fightBoxSection,
-		position = 15
+		position = 16
 	)
 	default boolean fightBoxGhostBarrages()
 	{
@@ -772,7 +784,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Special Attacks",
 		description = "Special attacks off prayer, the damage lost to prayer and those on robes",
 		section = fightBoxSection,
-		position = 16
+		position = 17
 	)
 	default boolean fightBoxSpecialAttacks()
 	{
@@ -784,7 +796,7 @@ public interface PvPLeaderboardConfig extends Config
 		name = "Always show PvP Leaderboard",
 		description = "Keep the PvP Leaderboard line under the kill streak box and the performance box. Off: it shows for each box's first minute on screen after the client starts",
 		section = fightBoxSection,
-		position = 17
+		position = 18
 	)
 	default boolean alwaysShowPvpLeaderboard()
 	{

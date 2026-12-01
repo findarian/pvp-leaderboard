@@ -7,8 +7,8 @@ import javax.inject.*;
 import net.runelite.client.ui.overlay.*;
 import net.runelite.client.ui.overlay.components.*;
 
-/** The movable Team From Scratch box: in a running event the player's figure and the team's, red below 0, while
- *  "Team From Scratch gp box" is on. */
+/** The movable Team From Scratch box: in a running event the player's figure and the team's, red below 0, with the
+ *  time to the event's end at the right of its first line, while "Team From Scratch gp box" is on. */
 @Singleton
 public class TfsValueOverlay extends OverlayPanel
 {
@@ -34,7 +34,12 @@ public class TfsValueOverlay extends OverlayPanel
     {
         String[] l = config.showTfsGpBox() ? svc.tfs.figures() : null;
         if (l == null) return null;
-        for (String s : l) panelComponent.getChildren().add(LineComponent.builder().left(s).leftColor(s.contains(": -") ? TourneyPopup.RED_FG : Color.WHITE).build());
+        String c = svc.tfs.clock();
+        for (String s : l)
+        {
+            panelComponent.getChildren().add(LineComponent.builder().left(s).right(c).leftColor(s.contains(": -") ? TourneyPopup.RED_FG : Color.WHITE).build());
+            c = null;
+        }
         var d = super.render(g);
         if (d != null && svc.tfs.blink())
         {

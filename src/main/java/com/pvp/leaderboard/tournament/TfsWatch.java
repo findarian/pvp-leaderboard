@@ -90,7 +90,7 @@ public final class TfsWatch
     /** The gate box's lines; {@code null} while there is no gate. */
     private String[] lines;
     private long lootKill;
-    private int tick, lootTick = -9, pullTick = -9, tradeTick = -9, dead = -99, settle, retry, boxes, bankTick;
+    private int tick, lootTick = -9, pullTick = -9, tradeTick = -9, dead = -99, settle, retry, boxes, bankTick, heartTick = -9, heartMagic;
     private boolean pullBank, box, fresh, deadWild, deposit, banking;
 
     @Subscribe(priority = 1)
@@ -172,6 +172,11 @@ public final class TfsWatch
     @Subscribe
     public void onMenuOptionClicked(MenuOptionClicked e)
     {
+        if ("Invigorate".equals(e.getMenuOption()) && (e.getItemId() == ItemID.IMBUED_HEART || e.getItemId() == ItemID.SATURATED_HEART))
+        {
+            heartTick = tick;
+            heartMagic = client.getBoostedSkillLevel(Skill.MAGIC);
+        }
         int w = e.getParam1();
         if (w == InterfaceID.WildyLootChest.WITHDRAWBANK || w == InterfaceID.WildyLootChest.WITHDRAWINV)
         {
@@ -240,6 +245,12 @@ public final class TfsWatch
     public void onGameTick(GameTick t)
     {
         tick++;
+        if (tick - heartTick <= 3 && client.getBoostedSkillLevel(Skill.MAGIC) > heartMagic)
+        {
+            heartTick = -9;
+            String c = counting();
+            if (c != null) svc.fee(c, "heart");
+        }
         if (settle > 0) settle--;
         String tid = playing();
         if (tid != null && !fresh && settle == 0)
@@ -305,7 +316,8 @@ public final class TfsWatch
     /** The gate of {@code tid}, the running event: the start once the inventory and worn items are empty, the player
      *  is inside Ferox on the event's world and its play time has come, {@code RETRY_TICKS} after the last one at the
      *  soonest; until then its box with what is missing, the countdown in its title ("underway" once the play time has
-     *  come), the deposit line marked {@code RED}, and Leave event, which leaves the event. A box held before the last one
+     *  come), the player's team as its second line, the deposit line marked {@code RED}, and Leave event, which leaves
+     *  the event. A box held before the last one
      *  has no lines. */
     private void gate(String tid)
     {
@@ -332,6 +344,7 @@ public final class TfsWatch
             return;
         }
         List<String> l = new ArrayList<>(List.of(TfsSvc.LABEL + (starts == null ? ", underway" : ", s" + starts.substring(1))));
+        l.add("You're " + optString(TfsSvc.teamOf(f), "name"));
         deposit = !empty;
         if (deposit) l.add(RED + optString(f, "gate_text"));
         if (!there) l.add("Go to Ferox Enclave on world " + world);

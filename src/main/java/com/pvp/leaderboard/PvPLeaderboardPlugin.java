@@ -386,6 +386,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		overlayManager.add(winStreakOverlay);
 		overlayManager.add(fightBoxOverlay);
 		overlayManager.add(tfsBox);
+		visualSwitch.hide(oppOverlay, rankOverlay, winStreakOverlay, fightBoxOverlay, tfsBox);
 		visualSwitch.settle();
 		dashPanel.setWinStreakTracker(winStreakTracker);
 		fightMonitor.setStreakSink((bucketKey, result) ->
@@ -617,8 +618,11 @@ public class PvPLeaderboardPlugin extends Plugin
 				// "Display other players ranks" toggled: start/stop the
 				// membership feed sync (it self-gates, but stop releases the
 				// 10-min poll immediately when disabled).
+				case "turnOffVisuals":
+					menuHandler.refreshMenu();
+					// falls through: the rank list follows the switch
 				case "enableWhitelistRanks":
-					if (config.enableWhitelistRanks()) memberFeed.onLogin();
+					if (config.enableWhitelistRanks() && !config.turnOffVisuals()) memberFeed.onLogin();
 					else memberFeed.onLogout();
 					break;
 				// The Performance tab draws with these: its cards and box again.

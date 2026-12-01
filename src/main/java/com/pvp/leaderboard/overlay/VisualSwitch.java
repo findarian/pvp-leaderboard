@@ -1,32 +1,33 @@
 package com.pvp.leaderboard.overlay;
 
-import java.util.*;
 import javax.inject.*;
 import net.runelite.client.config.*;
 import net.runelite.client.ui.overlay.*;
 
-/** "Turn off all visual settings": the switch and the listed settings kept as one state, both ways; the opponent
- *  outline, which has no setting, out of the game view while it is ticked. */
+/** "Turn off all visual settings": while it is ticked the drawings it holds are off the game view; no setting is
+ *  written, so each keeps its own choice. */
 @Singleton
 public class VisualSwitch
 {
-    static final String GROUP = "PvPLeaderboard", KEY = "turnOffVisuals";
-    /** The settings the switch writes; each is on by default. */
+    static final String GROUP = "PvPLeaderboard", KEY = "turnOffVisuals", KEPT = "turnOffVisualsKept";
+    /** The ten settings the switch covers; written on once for a settings profile whose switch is ticked ({@link #KEPT}). */
     static final String[] LISTED = {"showOwnRank", "enableWhitelistRanks", "showMmrChangeNotification", "showKillStreakBox",
         "killStreakBoxInFfaPortal", "showFightBox", "showTournamentReminders", "enablePvpLookupMenu", "showTfsGpBox", "showTfsGpText"};
-    private static final String[] SWITCH = {KEY};
     private final ConfigManager config;
     private final OverlayManager overlays;
-    private final Overlay[] hidden;
-    /** True while the switch writes; the change events its own writes post are not rules to apply. */
-    private boolean writing;
+    private Overlay[] hidden = {};
 
     @Inject
-    public VisualSwitch(ConfigManager config, OverlayManager overlays, TournamentOpponentOverlay outline)
+    public VisualSwitch(ConfigManager config, OverlayManager overlays)
     {
         this.config = config;
         this.overlays = overlays;
-        hidden = new Overlay[]{outline};
+    }
+
+    /** The drawings off the game view while the switch is ticked. */
+    public void hide(Overlay... drawings)
+    {
+        hidden = drawings;
     }
 
     /** The switch is ticked. */
@@ -35,55 +36,21 @@ public class VisualSwitch
         return "true".equals(config.getConfiguration(GROUP, KEY));
     }
 
-    /** A setting of the plugin changed. The switch ticked with a listed setting on writes them all off, unticked with
-     *  all of them off writes them all on; a listed setting turned on unticks it, the last one turned off ticks it. */
+    /** A setting of the plugin changed: the switch's own change shows or hides the drawings. */
     public void changed(String key)
     {
-        if (writing) return;
-        boolean on = on(), any = any();
-        if (KEY.equals(key))
-        {
-            if (on == any) write(LISTED, !on);
-            show(!on);
-        }
-        else if (on == any && Arrays.asList(LISTED).contains(key))
-        {
-            write(SWITCH, !any);
-            show(any);
-        }
+        if (KEY.equals(key)) settle();
     }
 
-    /** At start-up and on a profile change: a ticked switch writes any listed setting that is on, off; an unticked one
-     *  with every listed setting off is ticked. */
+    /** The drawings shown or hidden as the switch stands. */
     public void settle()
     {
-        boolean on = on();
-        if (on == any()) write(on ? LISTED : SWITCH, !on);
-        show(!on());
-    }
-
-    /** Any listed setting is on (one never stored is on). */
-    private boolean any()
-    {
-        for (String k : LISTED) if (!"false".equals(config.getConfiguration(GROUP, k))) return true;
-        return false;
-    }
-
-    private void write(String[] keys, boolean value)
-    {
-        writing = true;
-        try
+        if (config.getConfiguration(GROUP, KEPT) == null)
         {
-            for (String k : keys) config.setConfiguration(GROUP, k, String.valueOf(value));
+            if (on()) for (String k : LISTED) config.setConfiguration(GROUP, k, "true");
+            config.setConfiguration(GROUP, KEPT, "true");
         }
-        finally
-        {
-            writing = false;
-        }
-    }
-
-    private void show(boolean visible)
-    {
+        boolean visible = !on();
         for (var o : hidden)
         {
             if (visible) overlays.add(o);
