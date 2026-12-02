@@ -10,6 +10,8 @@ import com.pvp.leaderboard.util.*;
 import java.awt.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.*;
+import java.awt.event.MouseEvent;
 import javax.inject.*;
 import lombok.*;
 import lombok.extern.slf4j.*;
@@ -56,6 +58,13 @@ public class RankOverlay extends Overlay
     // Combat tracking for "hide rank out of combat" feature
     // Tracks when self was last in combat (milliseconds)
     private volatile long selfCombatMs = 0L;
+    /** Out of combat with Alt held: each line by a rank label in the last frame and the setting it flips
+     *  off; when that frame was drawn. */
+    volatile Map<Rectangle, String> offers = Map.of();
+    volatile long offersMs;
+    private Map<Rectangle, String> drawing;
+    @Setter private BooleanSupplier busy = () -> false;
+    @Setter private BiConsumer<String, Boolean> write = (k, v) -> {};
 
     // Config change tracking
     private String lastBucketKey = null;
@@ -225,7 +234,7 @@ public class RankOverlay extends Overlay
     /** The setting of {@code n}'s kind is on: "Show +GP text" for a +GP text, else "Show MMR Change". */
     private boolean on(MmrNotice n)
     {
-        return !config.turnOffVisuals() && (n.gp > 0 ? config.showTfsGpText() : config.showMmrChangeNotification());
+        return n.gp > 0 ? config.showTfsGpText() : config.showMmrChangeNotification();
     }
 
     private synchronized void queueNotice(MmrNotice notification)
@@ -348,6 +357,7 @@ public class RankOverlay extends Overlay
             return new Dimension(0, 0);
 
         String localName = localPlayer.getName();
+        drawing = client.isKeyPressed(KeyCode.KC_ALT) && !busy.getAsBoolean() ? new HashMap<>() : null;
 
         // Handle self-rank refresh scheduling
         if (config.showOwnRank() && localName != null && selfRefresh > 0L)
@@ -385,6 +395,8 @@ public class RankOverlay extends Overlay
             if (cachedRank != null)
                 label(graphics, localPlayer, cachedRank, heightOffset);
         }
+        else if (drawing != null && !config.showOwnRank())
+            label(graphics, localPlayer, null, heightOffset);
 
         // Render MMR change notification
         renderNotice(graphics, localPlayer);
@@ -394,6 +406,11 @@ public class RankOverlay extends Overlay
         // (MemberCache); rank is resolved per name via shards below.
         if (config.enableWhitelistRanks() && memberCache.size() > 0)
             renderRanks(graphics, localPlayer, currentBucket, heightOffset);
+        else if (drawing != null && !config.enableWhitelistRanks())
+            for (var p : scene.all())
+                if (p != localPlayer && memberCache.isMember(p.getName())) label(graphics, p, null, heightOffset);
+        offers = drawing == null ? Map.of() : drawing;
+        offersMs = currentTimeMillis();
 
         return new Dimension(0, 0);
     }
@@ -456,13 +473,44 @@ public class RankOverlay extends Overlay
 
     /** Draws {@code rank} above {@code player}'s head (offset by the
      *  configured position). The font metrics are read before
-     *  {@link #renderRank} switches to the rank font, as before. */
+     *  {@link #renderRank} switches to the rank font, as before. Out of
+     *  combat with Alt held, a line that flips its setting on a click,
+     *  kept with that setting: under the rank, or "Show your rank" /
+     *  "Show others ranks" in its place
+     *  when {@code rank} is null (that rank display is off). */
     private void label(Graphics2D g, Player player, String rank, int heightOffset)
     {
         Point head = player.getCanvasTextLocation(g, "", heightOffset);
-        if (head != null)
-            renderRank(g, rank, head.getX() + config.rankOffsetX(),
-                head.getY() - g.getFontMetrics().getAscent() - 2 + config.rankOffsetY(), Math.max(10, config.rankTextSize()));
+        if (head == null) return;
+        int x = head.getX() + config.rankOffsetX(), y = head.getY() + config.rankOffsetY();
+        int size = Math.max(10, config.rankTextSize());
+        if (rank != null) renderRank(g, rank, x, y - g.getFontMetrics().getAscent() - 2, size);
+        if (drawing == null) return;
+        boolean mine = player == client.getLocalPlayer();
+        String t = rank == null ? mine ? "Show your rank" : "Show others ranks"
+            : mine ? "Click to not show your rank" : "Click to not show others rank";
+        g.setFont(rankFont(size));
+        var fm = g.getFontMetrics();
+        int w = fm.stringWidth(t), top = rank == null ? y - 2 - fm.getAscent() : y + 2, base = top + fm.getAscent();
+        g.setColor(OUTLINE_COLOR);
+        ring(g, t, x - w / 2, base, 1);
+        g.setColor(Color.WHITE);
+        g.drawString(t, x - w / 2, base);
+        drawing.put(new Rectangle(x - w / 2, top, w, fm.getHeight()), mine ? "showOwnRank" : "enableWhitelistRanks");
+    }
+
+    /** A left press, Alt held, on a line drawn in the last 250 ms: that setting flipped, the press used up. */
+    public void press(MouseEvent e)
+    {
+        if (e.isAltDown() && e.getButton() == MouseEvent.BUTTON1 && currentTimeMillis() - offersMs < 250)
+            for (var o : offers.entrySet())
+                if (o.getKey().contains(e.getX(), e.getY()))
+                {
+                    boolean on = o.getValue().equals("showOwnRank") ? config.showOwnRank()
+                        : config.enableWhitelistRanks();
+                    write.accept(o.getValue(), !on);
+                    e.consume();
+                }
     }
 
     /**

@@ -2,12 +2,13 @@ package com.pvp.leaderboard.perf;
 
 import lombok.*;
 import com.pvp.leaderboard.config.PvPLeaderboardConfig;
-import com.pvp.leaderboard.overlay.Footer;
+import com.pvp.leaderboard.overlay.AltButton;
 import java.awt.*;
 import java.util.List;
 import java.util.function.LongSupplier;
 import javax.inject.*;
 import net.runelite.api.Client;
+import net.runelite.api.KeyCode;
 import net.runelite.api.Player;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.*;
@@ -29,12 +30,15 @@ public class FightBoxOverlay extends OverlayPanel
     private static final Font LARGE = FontManager.getRunescapeSmallFont().deriveFont(32f);
     private static final Rectangle FRAME = new Rectangle(BORDER, BORDER, BORDER, BORDER), THIN = new Rectangle(1, 1, 1, 1);
     private static final Point SPACED = new Point(0, 1), FLUSH = new Point(0, 0);
+    /** Shown while Alt is held with no live fight and none stored: "Opponent", "-" in each row. */
+    private static final String[] DASHES = "---------".split("");
+    private static final FightLog.Fight NONE = new FightLog.Fight(0, "Opponent", "", 0, DASHES, DASHES);
     private final Client client;
     private final PvPLeaderboardConfig config;
     private final PerfTracker tracker;
     private final LongSupplier nowMs;
     private final PanelComponent[] boxes = new PanelComponent[MAX];
-    final Footer footer = new Footer();
+    public final AltButton button = new AltButton("showFightBox", "Performance Box");
 
     @Inject
     public FightBoxOverlay(Client client, PvPLeaderboardConfig config, PerfTracker tracker)
@@ -71,8 +75,17 @@ public class FightBoxOverlay extends OverlayPanel
             panelComponent.getChildren().clear();
             Player me = client.getLocalPlayer();
             String self = me == null ? null : me.getName();
-            if (!config.showFightBox() || self == null) return null;
+            if (self == null) return null;
+            if (!config.showFightBox())
+                return client.isKeyPressed(KeyCode.KC_ALT) && tracker.live(1).isEmpty()
+                    ? button.under(g, getBounds(), null, false) : null;
             var fights = tracker.live(max(1, min(MAX, config.fightBoxMax())));
+            boolean alt = fights.isEmpty() && client.isKeyPressed(KeyCode.KC_ALT);
+            if (alt)
+            {
+                var last = tracker.last();
+                fights = List.of(last == null ? NONE : last);
+            }
             if (fights.isEmpty()) return null;
             boolean[] on = {config.fightBoxOffPray(), config.fightBoxExpectedDamage(), config.fightBoxDamage(),
                 config.fightBoxMagicLuck(), config.fightBoxOffensivePrayer(), config.fightBoxHpHealed(),
@@ -84,10 +97,9 @@ public class FightBoxOverlay extends OverlayPanel
             boolean large = size == PvPLeaderboardConfig.TextSize.LARGE, medium = size == PvPLeaderboardConfig.TextSize.MEDIUM;
             boolean compact = config.fightBoxSize() == PvPLeaderboardConfig.BoxSize.COMPACT;
             int gap = compact ? 2 : GAP;
-            g.setFont(large ? LARGE : medium ? FontManager.getRunescapeFont() : FontManager.getRunescapeSmallFont());
+            g.setFont(font(size));
             var fm = g.getFontMetrics();
-            boolean foot = footer.shown(nowMs.getAsLong(), config.alwaysShowPvpLeaderboard());
-            int w = foot ? fm.stringWidth(Footer.TEXT) : 0;
+            int w = 0;
             var names = config.fightBoxRowNames();
             boolean none = names == PvPLeaderboardConfig.RowNames.NONE, brief = compact || names == PvPLeaderboardConfig.RowNames.OFF;
             for (var f : fights)
@@ -99,17 +111,16 @@ public class FightBoxOverlay extends OverlayPanel
                 }
             }
             w = min(large ? LARGE_WIDTH : medium ? MEDIUM_WIDTH : WIDTH, w);
-            PanelComponent box = null;
             for (int k = 0; k < fights.size(); k++)
             {
                 var f = fights.get(k);
-                box = boxes[k];
+                var box = boxes[k];
                 box.getChildren().clear();
                 box.setBackgroundColor(PerfLook.box(config.fightBoxOpacity()));
                 box.setBorder(compact ? THIN : FRAME);
                 box.setGap(compact ? FLUSH : SPACED);
                 box.getChildren().add(new Row(you, "", hide ? "Opponent" : f.opponent, new Color[2]).spaced(gap, compact));
-                for (int i = 0; i < on.length; i++)
+                for (int i : FightsPanel.ORDER)
                 {
                     if (!on[i]) continue;
                     Side[] s = sides(f, i);
@@ -119,15 +130,26 @@ public class FightBoxOverlay extends OverlayPanel
                 }
                 panelComponent.getChildren().add(box);
             }
-            if (foot) box.getChildren().add(LineComponent.builder().left(Footer.TEXT).build());
             panelComponent.setPreferredSize(new Dimension(w + 2 * (compact ? 1 : BORDER) + 1, 0));
-            return super.render(g);
+            Dimension d = super.render(g);
+            if (!alt) return d;
+            var all = PvPLeaderboardConfig.RowNames.values();
+            return button.under(g, getBounds(), d, true, "fightBoxTextSize", size, "fightBoxSize",
+                compact ? PvPLeaderboardConfig.BoxSize.NORMAL : PvPLeaderboardConfig.BoxSize.COMPACT,
+                "fightBoxRowNames", all[(names.ordinal() + 1) % all.length], "fightBoxRowLines", !lines);
         }
         catch (Exception e)
         {
             panelComponent.getChildren().clear();
             return null;
         }
+    }
+
+    /** A box's text at {@code size}: RuneScape Small, RuneScape, or RuneScape Small at twice its size. */
+    public static Font font(PvPLeaderboardConfig.TextSize size)
+    {
+        return size == PvPLeaderboardConfig.TextSize.LARGE ? LARGE : size == PvPLeaderboardConfig.TextSize.MEDIUM
+            ? FontManager.getRunescapeFont() : FontManager.getRunescapeSmallFont();
     }
 
     /** A row's width with {@code label}: both sides as shown, the label and the gaps between them. */

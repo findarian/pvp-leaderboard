@@ -133,8 +133,6 @@ public class PvPLeaderboardPlugin extends Plugin
 	@Inject
 	private TournamentOpponentOverlay oppOverlay;
 
-	@Inject
-	private VisualSwitch visualSwitch;
 
 	/** Flips to the Tournament bucket when a round opens (config-gated);
 	 *  the switch back is the next ordinary fight. */
@@ -187,13 +185,27 @@ public class PvPLeaderboardPlugin extends Plugin
 	/** The player's last own hit, which holds the tournament box beside a fight with a player. */
 	private final HitClock hits = new HitClock(() -> System.nanoTime() / 1_000_000L);
 
-	/** The pop-ups' buttons: the ban warning's OK, then the tournament box's. */
+	/** The pop-ups' buttons: the ban warning's OK, the tournament box's, then the rank labels' Alt lines. */
 	private final MouseAdapter popupMouse = new MouseAdapter()
 	{
 		public MouseEvent mousePressed(MouseEvent e)
 		{
 			var r = warnOverlay.mouse.mousePressed(e);
-			return r.isConsumed() ? r : tourneyPopup.press(r);
+			r = r.isConsumed() ? r : tourneyPopup.press(r);
+			if (!r.isConsumed()) rankOverlay.press(r);
+			return r;
+		}
+	};
+
+	/** The boxes' Alt buttons, ahead of RuneLite's drag, so a press on one never moves its box. */
+	private final MouseAdapter boxMouse = new MouseAdapter()
+	{
+		public MouseEvent mousePressed(MouseEvent e)
+		{
+			var m = client.getMouseCanvasPosition();
+			AltButton.press(e, m.getX(), m.getY(), (k, v) -> configManager.setConfiguration(FightMonitor.CONFIG_GROUP, k, v),
+				winStreakOverlay.button, fightBoxOverlay.button);
+			return e;
 		}
 	};
 
@@ -359,6 +371,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		tfsGate = new TfsGateOverlay(client, tfsWatch);
 		overlayManager.add(tfsGate);
 		mouseManager.registerMouseListener(popupMouse);
+		mouseManager.registerMouseListener(0, boxMouse);
 
 		// The outline around the current tournament opponent: the tracker
 		// answers the canonical keys of every name the opponent is logged in
@@ -383,11 +396,21 @@ public class PvPLeaderboardPlugin extends Plugin
 			&& "SMALL".equals(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxTextSize")))
 			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxTextSize", "MEDIUM");
 		setOnce("fightBoxLookDone", "fightBoxSize", "COMPACT");
+		// Once per profile: the old default rows, Special Attacks on with KO chances off, become KO chances on.
+		if (configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxRowsDone") == null)
+		{
+			if ("true".equals(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxSpecialAttacks"))
+				&& "false".equals(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxKoChances")))
+			{
+				configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxSpecialAttacks", "false");
+				configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxKoChances", "true");
+			}
+			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxRowsDone", "true");
+		}
 		overlayManager.add(winStreakOverlay);
 		overlayManager.add(fightBoxOverlay);
 		overlayManager.add(tfsBox);
-		visualSwitch.hide(oppOverlay, rankOverlay, winStreakOverlay, fightBoxOverlay, tfsBox);
-		visualSwitch.settle();
+		retireVisualSwitch();
 		dashPanel.setWinStreakTracker(winStreakTracker);
 		fightMonitor.setStreakSink((bucketKey, result) ->
 		{
@@ -440,6 +463,8 @@ public class PvPLeaderboardPlugin extends Plugin
 		// SYNC: perfPanel = new FightsPanel(fightStore, grab, configManager);
 		perfPanel = new FightsPanel(fightStore, configManager);
 		FightsPanel.combat(fightMonitor::isInCombat);
+		rankOverlay.setBusy(this::busy);
+		rankOverlay.setWrite((k, v) -> configManager.setConfiguration(FightMonitor.CONFIG_GROUP, k, v));
 		dashPanel.setPerformanceView(perfPanel);
 	}
 
@@ -466,6 +491,7 @@ public class PvPLeaderboardPlugin extends Plugin
 		eventBus.unregister(scenePlayers);
 		clientThread.invokeLater(scenePlayers::clear);
 		mouseManager.unregisterMouseListener(popupMouse);
+		mouseManager.unregisterMouseListener(boxMouse);
 		overlayManager.remove(warnOverlay);
 		warnOverlay.clear();
 		overlayManager.remove(tourneyPopup);
@@ -599,7 +625,6 @@ public class PvPLeaderboardPlugin extends Plugin
 		try
 		{
 			if (event == null || !"PvPLeaderboard".equals(event.getGroup()) || event.getKey() == null) return;
-			visualSwitch.changed(event.getKey());
 			switch (event.getKey())
 			{
 				case "enablePvpLookupMenu":
@@ -618,11 +643,8 @@ public class PvPLeaderboardPlugin extends Plugin
 				// "Display other players ranks" toggled: start/stop the
 				// membership feed sync (it self-gates, but stop releases the
 				// 10-min poll immediately when disabled).
-				case "turnOffVisuals":
-					menuHandler.refreshMenu();
-					// falls through: the rank list follows the switch
 				case "enableWhitelistRanks":
-					if (config.enableWhitelistRanks() && !config.turnOffVisuals()) memberFeed.onLogin();
+					if (config.enableWhitelistRanks()) memberFeed.onLogin();
 					else memberFeed.onLogout();
 					break;
 				// The Performance tab draws with these: its cards and box again.
@@ -648,7 +670,21 @@ public class PvPLeaderboardPlugin extends Plugin
 	public void onProfileChanged(ProfileChanged event)
 	{
 		fightStore.reload();
-		visualSwitch.settle();
+		retireVisualSwitch();
+	}
+
+	/** The ten visuals "Turn off all visual settings" covered before it was removed. */
+	private static final String[] VISUALS = {"showOwnRank", "enableWhitelistRanks", "showMmrChangeNotification",
+		"showKillStreakBox", "killStreakBoxInFfaPortal", "showFightBox", "showTournamentReminders", "enablePvpLookupMenu",
+		"showTfsGpBox", "showTfsGpText"};
+
+	/** A settings profile that still has the removed switch ticked: each visual it covered set off, the switch
+	 *  cleared. */
+	private void retireVisualSwitch()
+	{
+		if (!"true".equals(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "turnOffVisuals"))) return;
+		for (String k : VISUALS) configManager.setConfiguration(FightMonitor.CONFIG_GROUP, k, false);
+		configManager.unsetConfiguration(FightMonitor.CONFIG_GROUP, "turnOffVisuals");
 	}
 
 	@Subscribe
@@ -980,7 +1016,6 @@ public class PvPLeaderboardPlugin extends Plugin
 	/** {@code text} as a game message in the chatbox. */
 	private void chat(String text)
 	{
-		if (config.turnOffVisuals()) return;
 		chatMessageManager.queue(QueuedMessage.builder().type(ChatMessageType.GAMEMESSAGE).runeLiteFormattedMessage(text).build());
 	}
 

@@ -437,6 +437,12 @@ public class PerfTracker implements FightMonitor.PerfSink
         return out.subList(max(0, out.size() - max), out.size());
     }
 
+    /** The latest stored fight of any character; null for none. */
+    public FightLog.Fight last()
+    {
+        return fightLog.last();
+    }
+
     /** The fights FightMonitor holds whole (a running tournament match's, in the arena), by opponent; null holds
      *  none. */
     public void setHold(Predicate<String> hold)

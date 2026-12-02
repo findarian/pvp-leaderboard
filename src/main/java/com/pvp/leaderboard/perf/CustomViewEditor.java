@@ -39,9 +39,9 @@ final class CustomViewEditor extends JPanel
         }
     };
     /** Each row's tick, in the order of {@link PerfLook#ROW_KEYS}. */
-    private final boolean[] ticks;
+    final boolean[] ticks;
 
-    /** {@code card}: a card's body, its top line, then each row in Custom View's order but the record, which is
+    /** {@code card}: a card's body, its top line, then each row in the cards' order but the record, which is
      *  {@code record}; each row ticked as in {@code saved}. The tick boxes take the card's side padding, so each row
      *  keeps a card's width. Confirm hands the ticks to {@code confirm}. */
     CustomViewEditor(JComponent card, JComponent record, boolean[] saved, Consumer<boolean[]> confirm, Runnable cancel)
@@ -58,8 +58,11 @@ final class CustomViewEditor extends JPanel
         top.setBorder(createEmptyBorder(0, BOX.getIconWidth() + 1, 0, 0));
         top.add(rows[0]);
         card.add(left(top));
-        for (int r = 0; r < ticks.length; r++)
-            card.add(row(r, r == PerfLook.RECORD ? record : rows[r < PerfLook.RECORD ? r + 1 : r]));
+        for (int k = 0; k < ticks.length; k++)
+        {
+            int r = k > PerfLook.RECORD && k < PerfLook.MMR ? 3 + FightsPanel.ORDER[k - 3] : k;
+            card.add(row(r, k == PerfLook.RECORD ? record : rows[k < PerfLook.RECORD ? k + 1 : k]));
+        }
         card.setName("perf-example");
         add(card, BorderLayout.NORTH);
         JPanel buttons = new JPanel(new GridLayout(1, 2, 4, 0));

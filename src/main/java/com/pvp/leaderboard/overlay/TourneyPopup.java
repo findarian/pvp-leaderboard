@@ -83,7 +83,6 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
      *  start reminder. */
     public synchronized void show(boolean pairing, String... lines)
     {
-        if (pairing && config.turnOffVisuals()) return;
         add(new Box(pairing, null, null, () -> lines));
     }
 
@@ -180,7 +179,7 @@ public final class TourneyPopup extends Popup implements TourneyAlerts.Boxes
         {
             boolean fixed = b.pairing || b.alert;
             int s = fixed ? FIXED_S : Math.max(1, Math.min(30, config.reminderPopupSeconds()));
-            if (b.held ? b.source.get() != null : (fixed || config.showTournamentReminders() && !config.turnOffVisuals()) && (b.since == 0 || t - b.since < s * 1000L)) return b;
+            if (b.held ? b.source.get() != null : (fixed || config.showTournamentReminders()) && (b.since == 0 || t - b.since < s * 1000L)) return b;
         }
         return null;
     }

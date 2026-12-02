@@ -195,9 +195,10 @@ final class TournamentInfoCard extends CapPanel
         return null;
     }
 
-    /** The player's Team From Scratch team, when they have one: its name and total, each member with their rank, Vote
-     *  to kick or Kick (votes/needed) (none on the player) and under them the items they carry, each with its count on
-     *  its image and its value at the event's prices; then the player's gains and withdrawals. */
+    /** The player's Team From Scratch team, when they have one: its name and total (the frame's team total, gp, where it
+     *  has one), each member with their rank, Vote to kick or Kick (votes/needed) (none on the player) and under them
+     *  the items they carry, each with its count on its image and its value at the event's prices, the highest value
+     *  first; then the player's gains and withdrawals. */
     private void team(TourneyPanel p)
     {
         TfsSvc s = p.service.tfs;
@@ -205,7 +206,7 @@ final class TournamentInfoCard extends CapPanel
         JsonObject f = s.team(tid), team = TfsSvc.teamOf(f);
         if (team == null || s.other(tid)) return;
         add(vgap(6));
-        long total = optLong(team, "total", 0L);
+        long total = optLong(team, team.has("gp") ? "gp" : "total", 0L);
         addLine("tfs-team-", optString(team, "name") + " - " + gp(total) + " gp", total < 0 ? NEGATIVE : Color.WHITE);
         var votes = optObject(team, "votes");
         var mine = optArray(team, "mine");
@@ -226,17 +227,21 @@ final class TournamentInfoCard extends CapPanel
                 row.add(b, BorderLayout.EAST);
             }
             add(pin(left(row)));
-            var items = optArray(m, "items");
-            if (items.size() == 0) continue;
+            var items = new ArrayList<int[]>();
+            for (var i : optArray(m, "items"))
+            {
+                var a = i.isJsonArray() ? i.getAsJsonArray() : new JsonArray();
+                if (a.size() > 1) items.add(new int[]{a.get(0).getAsInt(), a.get(1).getAsInt()});
+            }
+            if (items.isEmpty()) continue;
+            items.sort(Comparator.comparingLong(i -> -s.price(i[0]) * i[1]));
             var grid = new JPanel(new GridLayout(0, 2));
             grid.setName("tfs-items-" + name);
             grid.setOpaque(false);
-            for (var i : items)
+            for (int[] i : items)
             {
-                if (!i.isJsonArray() || i.getAsJsonArray().size() < 2) continue;
-                int id = i.getAsJsonArray().get(0).getAsInt(), q = i.getAsJsonArray().get(1).getAsInt();
-                JLabel l = label("tfs-item-" + name + "-" + id, gp(s.price(id) * q), PLAIN, CHIP_PT, MUTED);
-                p.icons.apply(l, id, q, q > 1);
+                JLabel l = label("tfs-item-" + name + "-" + i[0], gp(s.price(i[0]) * i[1]), PLAIN, CHIP_PT, MUTED);
+                p.icons.apply(l, i[0], i[1], i[1] > 1);
                 grid.add(l);
             }
             add(pin(left(grid)));

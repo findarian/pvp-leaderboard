@@ -57,7 +57,7 @@ public interface PvPLeaderboardConfig extends Config
 		}
 	}
 
-	/** The performance box's text: RuneScape Small, RuneScape, or RuneScape Small at twice its size. */
+	/** A box's text: RuneScape Small, RuneScape, or RuneScape Small at twice its size. */
 	@RequiredArgsConstructor
 	enum TextSize
 	{
@@ -73,7 +73,7 @@ public interface PvPLeaderboardConfig extends Config
 		}
 	}
 
-	/** The performance box's frame: Normal, or Compact (a thinner frame, no gap between rows, short row names). */
+	/** A box's frame: Normal, or Compact (a thinner frame, no gap between rows, shorter text). */
 	@RequiredArgsConstructor
 	enum BoxSize
 	{
@@ -252,17 +252,6 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	@ConfigItem(
-		keyName = "turnOffVisuals",
-		name = "Turn off all visual settings",
-		description = "Hides every rank, box, outline, pop-up, chat line and PvP lookup while ticked; the settings below keep their choices. The side panel and match submission keep working.",
-		position = -1
-	)
-	default boolean turnOffVisuals()
-	{
-		return false;
-	}
-
-	@ConfigItem(
 		keyName = "colorblindMode",
 		name = "Colorblind Mode",
 		description = "Rank text in white; Performance values in blue and orange",
@@ -407,11 +396,23 @@ public interface PvPLeaderboardConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "showTfsCountdown",
+		name = "Team From Scratch countdown",
+		description = "Show the time left in the event at the top right of the Team From Scratch gp box",
+		section = tournamentGearSection,
+		position = 3
+	)
+	default boolean showTfsCountdown()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "showTfsGpText",
 		name = "Show +GP text",
 		description = "Show +GP text above your head when you or a teammate gains gp in a Team From Scratch event",
 		section = tournamentGearSection,
-		position = 3
+		position = 4
 	)
 	default boolean showTfsGpText()
 	{
@@ -563,6 +564,30 @@ public interface PvPLeaderboardConfig extends Config
 		return false;
 	}
 
+	@ConfigItem(
+		keyName = "killStreakBoxTextSize",
+		name = "Text size",
+		description = "Small, Medium or Large text in the box",
+		section = killStreakSection,
+		position = 9
+	)
+	default TextSize killStreakBoxTextSize()
+	{
+		return TextSize.SMALL;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxSize",
+		name = "Box size",
+		description = "Compact: a tighter frame and shorter lines",
+		section = killStreakSection,
+		position = 10
+	)
+	default BoxSize killStreakBoxSize()
+	{
+		return BoxSize.NORMAL;
+	}
+
 	// ==================== Fight Box ====================
 
 	@ConfigSection(
@@ -668,7 +693,7 @@ public interface PvPLeaderboardConfig extends Config
 	)
 	default boolean fightBoxRowLines()
 	{
-		return true;
+		return false;
 	}
 
 	@ConfigItem(
@@ -764,7 +789,7 @@ public interface PvPLeaderboardConfig extends Config
 	)
 	default boolean fightBoxKoChances()
 	{
-		return false;
+		return true;
 	}
 
 	@ConfigItem(
@@ -787,18 +812,6 @@ public interface PvPLeaderboardConfig extends Config
 		position = 17
 	)
 	default boolean fightBoxSpecialAttacks()
-	{
-		return true;
-	}
-
-	@ConfigItem(
-		keyName = "alwaysShowPvpLeaderboard",
-		name = "Always show PvP Leaderboard",
-		description = "Keep the PvP Leaderboard line under the kill streak box and the performance box. Off: it shows for each box's first minute on screen after the client starts",
-		section = fightBoxSection,
-		position = 18
-	)
-	default boolean alwaysShowPvpLeaderboard()
 	{
 		return false;
 	}

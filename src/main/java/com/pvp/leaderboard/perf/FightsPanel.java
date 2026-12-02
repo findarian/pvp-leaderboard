@@ -36,6 +36,8 @@ public class FightsPanel extends JPanel
     // SYNC: private static final String CAPTION = "Allowed once per day, don't click unless there are missing matches locally";
     static final String[] LABELS = {"Off-pray", "Expected damage", "Damage", "Magic luck", "Offensive prayer",
         "HP healed", "Hits on robes", "KO chances", "Ghost barrages", "Special Attacks"};
+    /** The order the ten rows are drawn in. */
+    static final int[] ORDER = {0, 1, 2, 3, 4, 5, 6, 9, 8, 7};
     static final String[] SHORT = {"OP", "eD", "D", "M", "P", "HP", "rH", "KO", "GB", "SA"};
     /** Each row's description on hover, the ten rows in order, then MMR Change. */
     static final String[] TIPS = SearchHelp.lines("row-tips.txt");
@@ -247,27 +249,52 @@ public class FightsPanel extends JPanel
     private JComponent editing;
     private JComboBox<PvPLeaderboardConfig.RowNames> rowNames;
 
-    /** The editor in the view's place, its rows ticked as the saved view: the newest fight's card, else a fixed
-     *  sample's, every row shown (a dash for a style not known), with Overall stats' wins, losses and ties for it. */
+    /** The editor in the view's place under the Row names choice, its rows ticked as the saved view; a new choice
+     *  draws its example again at once, the ticks kept. */
     private void edit()
+    {
+        rowNames = new JComboBox<>(PvPLeaderboardConfig.RowNames.values());
+        rowNames.setName("perf-row-names");
+        rowNames.setSelectedItem(shownNames());
+        rowNames.addActionListener(e ->
+        {
+            editing.remove(editor);
+            example(editor.ticks);
+            relayout();
+        });
+        editing = column();
+        editing.add(field("Row names", rowNames));
+        example(PerfLook.rows);
+        show(boxShown ? "overall stats" : INDIVIDUAL);
+    }
+
+    /** The editor of {@code ticks} under the choice: the newest fight's card, else a fixed sample's, every row shown (a
+     *  dash for a style not known), with Overall stats' wins, losses and ties for it, its row names as chosen. */
+    private void example(boolean[] ticks)
     {
         var f = merged.isEmpty() ? FightStore.parse(CustomViewEditor.SAMPLE) : merged.get(0);
         var b = StreakBucket.forKey(f.style);
         var o = new OverallStats();
         o.add(f, 1);
-        var c = card(f.result, when(f.endSec) + (f.marks.contains("s") ? SYNCED : ""), f.world > 0 ? "W" + f.world
-            : null, b == null ? "-" : b.label, or(f.self), or(f.rank), f.opponent, or(f.oppRank), f.mine, f.theirs,
-            mmr(f.change));
-        editor = new CustomViewEditor((JComponent) c.getComponent(0), lined(vs(text("Wins: " + count(o.wins), Font.PLAIN,
-            Color.WHITE), text("Losses: " + count(o.losses), Font.PLAIN, Color.WHITE), text("Ties: " + count(o.ties),
-            Font.PLAIN, Color.WHITE))), PerfLook.rows, this::confirm, () -> custom.setSelected(false));
-        rowNames = new JComboBox<>(PvPLeaderboardConfig.RowNames.values());
-        rowNames.setName("perf-row-names");
-        rowNames.setSelectedItem(shownNames());
-        editing = column();
-        editing.add(field("Row names", rowNames));
-        editing.add(editor);
-        show(boxShown ? "overall stats" : INDIVIDUAL);
+        var n = rowNames.getSelectedItem();
+        boolean s = PerfLook.shortNames, none = PerfLook.noNames;
+        PerfLook.shortNames = n == PvPLeaderboardConfig.RowNames.OFF;
+        PerfLook.noNames = n == PvPLeaderboardConfig.RowNames.NONE;
+        try
+        {
+            var c = card(f.result, when(f.endSec) + (f.marks.contains("s") ? SYNCED : ""), f.world > 0 ? "W" + f.world
+                : null, b == null ? "-" : b.label, or(f.self), or(f.rank), f.opponent, or(f.oppRank), f.mine, f.theirs,
+                mmr(f.change));
+            editor = new CustomViewEditor((JComponent) c.getComponent(0), lined(vs(text("Wins: " + count(o.wins),
+                Font.PLAIN, Color.WHITE), text("Losses: " + count(o.losses), Font.PLAIN, Color.WHITE), text("Ties: "
+                + count(o.ties), Font.PLAIN, Color.WHITE))), ticks, this::confirm, () -> custom.setSelected(false));
+        }
+        finally
+        {
+            PerfLook.shortNames = s;
+            PerfLook.noNames = none;
+        }
+        editing.add(left(editor));
     }
 
     /** The editor's ticks kept where the config page reads them (each one that changed), Custom View on, and the view
@@ -609,7 +636,7 @@ public class FightsPanel extends JPanel
         if (PerfLook.shows(PerfLook.MMR)) box.add(mmrRow(totals.mmr()));
         String[] mine = totals.mine(), theirs = totals.theirs(), a = totals.compared(0), b = totals.compared(1);
         double[] ea = totals.expected(0), eb = totals.expected(1);
-        for (int i = 0; i < LABELS.length; i++)
+        for (int i : ORDER)
         {
             if (!PerfLook.stat(i)) continue;
             JLabel left, right;
@@ -886,7 +913,7 @@ public class FightsPanel extends JPanel
         JLabel them = text(theirName, Font.BOLD, tint(theirRank));
         them.setName("perf-opponent");
         if (PerfLook.shows(PerfLook.NAMES)) c.add(lined(vs(text(myName, Font.BOLD, tint(myRank)), null, them)));
-        for (int i = 0; i < LABELS.length; i++)
+        for (int i : ORDER)
         {
             if (!PerfLook.stat(i)) continue;
             JLabel left, right;

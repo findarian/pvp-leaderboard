@@ -62,6 +62,12 @@ public class FightLog
         }
     }
 
+    /** The latest fight of any character; null for none. */
+    public Fight last()
+    {
+        return store.newest();
+    }
+
     /** Keeps {@code rank}, read right after the fight against {@code opponent} that ended at {@code endSec} (epoch
      *  seconds), on that fight: as yours when {@code mine}, else as theirs. */
     public void rank(String opponent, long endSec, boolean mine, String rank)

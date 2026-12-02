@@ -35,6 +35,8 @@ public final class TfsSvc
 
     public static final String LABEL = "Team From Scratch";
     static final String[] OVER = {LABEL, "You are over limit, deposit items"};
+    /** The start of the server's names notice, which the over box shows instead. */
+    static final String OVER_BY = "Over the limit: ";
     /** The marked pick-ups show while in combat. */
     static final boolean MARKED_IN_COMBAT = false;
     static final long CV_MAX = 1_000_000_000_000_000L;
@@ -85,6 +87,11 @@ public final class TfsSvc
     private final Map<List<Integer>, Long> cut = new HashMap<>();
     /** The player was out of the Wilderness or in Ferox, over, at the last tick. */
     private boolean prompted;
+    /** The over box's lines as of the last tick (null: none), the newest box, and whether its Dismiss was pressed in
+     *  this over. */
+    private volatile String[] overBox;
+    private volatile int overBoxes;
+    private volatile boolean dismissed;
 
     void start()
     {
@@ -97,7 +104,11 @@ public final class TfsSvc
         bus.register("tfs/warning", this::warning);
         bus.register("tfs/ack", this::ack);
         bus.register("tfs/left", d -> left(optString(d, "tournament_id")));
-        for (String c : new String[]{"tfs/merged", "tfs/kicked", "tfs/notice"}) bus.register(c, d -> notice(optString(d, "text"), null));
+        for (String c : new String[]{"tfs/merged", "tfs/kicked", "tfs/notice"}) bus.register(c, d ->
+        {
+            String s = optString(d, "text");
+            if (!s.startsWith(OVER_BY)) notice(s, null);
+        });
         bus.register("tournament/state", d -> optArray(d, "tfs").forEach(e -> { if (e.isJsonObject()) team(e.getAsJsonObject()); }));
     }
 
@@ -272,12 +283,43 @@ public final class TfsSvc
         return queued(tid, "tfs/bank") + queued(tid, "tfs/trade");
     }
 
-    private synchronized boolean over(String tid)
+    /** The figure the over rule reads: the banked gp where the frame has it, else the team total, with the own frames
+     *  not yet counted; below 0 while the team is over. */
+    private synchronized long figure(String tid)
     {
         var t = teamOf(team(tid));
-        long f = t != null && t.has("bank") ? optLong(t, "bank", 0L) + banks(tid) : optLong(t, "total", 0L) + pending(tid);
-        return !ended(tid) && f < 0 && tid.equals(mine)
-            && chg.values().stream().anyMatch(q -> q > 0);
+        return t != null && t.has("bank") ? optLong(t, "bank", 0L) + banks(tid) : optLong(t, "total", 0L) + pending(tid);
+    }
+
+    private synchronized boolean over(String tid)
+    {
+        return !ended(tid) && figure(tid) < 0 && tid.equals(mine) && chg.values().stream().anyMatch(q -> q > 0);
+    }
+
+    /** "Over the limit: " and each player's gp in the order they went over (the team frame's over_by, added up by
+     *  name), taken down to how far over the team is now, the latest first; null while it is not over. */
+    private String[] overLines(String tid)
+    {
+        long left = -figure(tid);
+        var by = optArray(teamOf(team(tid)), "over_by");
+        if (left <= 0 || by.size() == 0 || ended(tid) || other(tid)) return null;
+        Map<String, Long> m = new LinkedHashMap<>();
+        for (var e : by)
+        {
+            var a = e.isJsonArray() ? e.getAsJsonArray() : new JsonArray();
+            if (a.size() > 1) m.merge(a.get(0).getAsString(), a.get(1).getAsLong(), Long::sum);
+        }
+        long over = m.values().stream().mapToLong(Long::longValue).sum() - left;
+        var names = new ArrayList<>(m.keySet());
+        for (int i = names.size() - 1; i >= 0 && over > 0; i--)
+        {
+            long v = m.get(names.get(i)), c = min(v, over);
+            m.put(names.get(i), v - c);
+            over -= c;
+        }
+        var j = new StringJoiner(", ", OVER_BY, "");
+        m.forEach((k, v) -> { if (v > 0) j.add(String.format(Locale.ROOT, "%s %,d gp", k, v)); });
+        return new String[]{LABEL, j.toString()};
     }
 
     private boolean ended(String tid)
@@ -341,6 +383,25 @@ public final class TfsSvc
         if (now.getAsLong() - usedAt >= useMs) flush();
         pump();
         late();
+        overBox();
+    }
+
+    /** The over box: one box for the running event while its team is over, showing the newest names and gone once it
+     *  is not; its Dismiss closes it for the rest of that over. */
+    private void overBox()
+    {
+        String tid = active();
+        String[] l = tid == null ? null : overLines(tid);
+        if (l == null) dismissed = false;
+        boolean up = overBox != null;
+        overBox = dismissed ? null : l;
+        if (overBox == null || up) return;
+        int n = ++overBoxes;
+        hold.hold(() -> n == overBoxes ? overBox : null, "Dismiss", () ->
+        {
+            dismissed = true;
+            overBox = null;
+        });
     }
 
     /** A minute after the end of the event at the queue's head, with its frames still waiting, its status is asked for,
@@ -410,11 +471,14 @@ public final class TfsSvc
         return s > 0 ? "Starts in " + s / 60 + ":" + s % 60 / 10 + s % 10 : null;
     }
 
-    /** The running event's time to its end, "h:mm:ss" and "m:ss" under an hour; {@code null} from the end, or without one. */
+    /** The running event's time to its end from its play time, "h:mm:ss" and "m:ss" under an hour; {@code null} before
+     *  the play time, from the end, or without one. */
     public String clock()
     {
-        long e = ends(active()), s = (e - now.getAsLong() + 999L) / 1000L, m = s % 3600 / 60;
-        return e > 0 && s > 0 ? (s < 3600 ? "" + m : s / 3600 + ":" + m / 10 + m % 10) + ":" + s % 60 / 10 + s % 10 : null;
+        String tid = active();
+        long n = now.getAsLong(), e = ends(tid), s = (e - n + 999L) / 1000L, m = s % 3600 / 60;
+        return e > 0 && s > 0 && n >= optLong(team(tid), "play_at", 0L) * 1000L
+            ? (s < 3600 ? "" + m : s / 3600 + ":" + m / 10 + m % 10) + ":" + s % 60 / 10 + s % 10 : null;
     }
 
     /** A prepot's charge in {@code tid}: a use frame with {@code fee} and no uses, 10,000 gp off at once. */
@@ -432,16 +496,17 @@ public final class TfsSvc
         return optLong(optObject(team(tid), "me"), "gained", 0L) + queued(tid, "tfs/entry");
     }
 
-    /** "You: gp" and "Team n: gp" of the running event, with the frames not yet counted and the uses not yet sent, then
-     *  the deposit line while over and the end line from the end; {@code null} without one. */
+    /** "You've gained: gp" (the player's gains) and "Team n: gp" of the running event, with the frames not yet counted
+     *  and the uses not yet sent, then the deposit line while over and the end line from the end; {@code null} without
+     *  one. */
     public synchronized String[] figures()
     {
         String tid = active();
         if (tid == null || other(tid)) return null;
-        JsonObject f = team(tid), t = teamOf(f), me = optObject(f, "me");
+        JsonObject t = teamOf(team(tid));
         long p = pending(tid);
         long b = banks(tid);
-        List<String> l = new ArrayList<>(List.of(gp("You", optLong(me, "gained", 0L) - optLong(me, "withdrawn", 0L) + p)));
+        List<String> l = new ArrayList<>(List.of(gp("You've gained", gained(tid))));
         if (t.has("gp")) l.addAll(List.of(gp(optString(t, "name") + " total", optLong(t, "gp", 0L) + p - b),
             gp("Banked gp anyone can withdraw", optLong(t, "bank", 0L) + b)));
         else l.add(gp(optString(t, "name"), optLong(t, "total", 0L) + p));

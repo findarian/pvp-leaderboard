@@ -232,6 +232,12 @@ public class FightStore
         return false;
     }
 
+    /** The latest fight of any character; null for none. */
+    public FightLog.Fight newest()
+    {
+        return local().stream().max(Comparator.comparingLong(f -> f.endSec)).orElse(null);
+    }
+
     /** Every character's fights; none before the start read. */
     public List<FightLog.Fight> local()
     {

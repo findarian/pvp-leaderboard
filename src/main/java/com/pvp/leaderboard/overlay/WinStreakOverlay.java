@@ -2,7 +2,9 @@ package com.pvp.leaderboard.overlay;
 
 import com.pvp.leaderboard.cache.*;
 import com.pvp.leaderboard.config.*;
+import com.pvp.leaderboard.config.PvPLeaderboardConfig.BoxSize;
 import com.pvp.leaderboard.game.*;
+import com.pvp.leaderboard.perf.FightBoxOverlay;
 import com.pvp.leaderboard.service.*;
 import java.awt.*;
 import java.util.*;
@@ -33,7 +35,7 @@ public class WinStreakOverlay extends OverlayPanel
 	/** Its auto-switch target is the style shown; its FFA portal flag gates the box. */
 	private final FightMonitor fightMonitor;
 	private final LongSupplier nowMs;
-	final Footer footer = new Footer();
+	public final AltButton button = new AltButton("showKillStreakBox", "Kill Streak Box");
 
 	// ---- profile-peek state: client thread only ----
 	private String peekedSelf;
@@ -62,8 +64,6 @@ public class WinStreakOverlay extends OverlayPanel
 		setPosition(OverlayPosition.TOP_LEFT);
 		setPriority(Overlay.PRIORITY_LOW);
 		setResizable(false);
-		panelComponent.setBorder(new Rectangle(BORDER_PX, BORDER_PX, BORDER_PX, BORDER_PX));
-		panelComponent.setGap(new Point(0, GAP_PX));
 	}
 
 	public static boolean isShown(boolean alwaysShow, boolean showInFfa, boolean insideFfaPortal)
@@ -97,27 +97,11 @@ public class WinStreakOverlay extends OverlayPanel
 	{
 		try
 		{
-			panelComponent.getChildren().clear();
-			if (!isShown(config.showKillStreakBox(), config.killStreakBoxInFfaPortal(), fightMonitor.isInsideFfaPortal())) return null;
-			if (config.killStreakBoxHideOutOfCombat()
-				&& nowMs.getAsLong() - fightMonitor.getLastHitMs() > config.killStreakBoxHideAfterMinutes() * 60_000L) return null;
-			String self = localPlayerName();
-			if (self == null) return null;
-			var profile = profileFor(self);
-			if (!tracker.isKnown()) return null;
-			var lines = linesFor(resolveBucket(), tracker, profile, config.killStreakBoxShowLongest(),
-				config.killStreakBoxShowWinLoss(), config.killStreakBoxShowPeak());
-			if (footer.shown(nowMs.getAsLong(), config.alwaysShowPvpLeaderboard())) lines.add(Footer.TEXT);
-			Font font = FontManager.getRunescapeSmallFont();
-			var fm = graphics.getFontMetrics(font);
-			int widest = 0;
-			for (String line : lines)
-			{
-				panelComponent.getChildren().add(LineComponent.builder().left(line).leftFont(font).rightFont(font).build());
-				widest = Math.max(widest, fm.stringWidth(line));
-			}
-			panelComponent.setPreferredSize(new Dimension(widest + 2 * BORDER_PX + SHADOW_PX, 0));
-			return super.render(graphics);
+			Dimension d = box(graphics);
+			if (!client.isKeyPressed(KeyCode.KC_ALT) || fightMonitor.isInCombat()) return d;
+			return button.under(graphics, getBounds(), d, config.showKillStreakBox(), "killStreakBoxTextSize",
+				config.killStreakBoxTextSize(), "killStreakBoxSize",
+				config.killStreakBoxSize() == BoxSize.COMPACT ? BoxSize.NORMAL : BoxSize.COMPACT);
 		}
 		catch (Exception ignored)
 		{
@@ -125,6 +109,37 @@ public class WinStreakOverlay extends OverlayPanel
 			panelComponent.getChildren().clear();
 			return null;
 		}
+	}
+
+	/** The box itself; null while it does not show. */
+	private Dimension box(Graphics2D graphics)
+	{
+		panelComponent.getChildren().clear();
+		if (!isShown(config.showKillStreakBox(), config.killStreakBoxInFfaPortal(), fightMonitor.isInsideFfaPortal())) return null;
+		if (config.killStreakBoxHideOutOfCombat()
+			&& nowMs.getAsLong() - fightMonitor.getLastHitMs() > config.killStreakBoxHideAfterMinutes() * 60_000L) return null;
+		String self = localPlayerName();
+		if (self == null) return null;
+		var profile = profileFor(self);
+		if (!tracker.isKnown()) return null;
+		var lines = linesFor(resolveBucket(), tracker, profile, config.killStreakBoxShowLongest(),
+			config.killStreakBoxShowWinLoss(), config.killStreakBoxShowPeak());
+		Font font = FightBoxOverlay.font(config.killStreakBoxTextSize());
+		boolean compact = config.killStreakBoxSize() == BoxSize.COMPACT;
+		int b = compact ? 1 : BORDER_PX;
+		panelComponent.setBorder(new Rectangle(b, b, b, b));
+		panelComponent.setGap(new Point(0, compact ? 0 : GAP_PX));
+		var fm = graphics.getFontMetrics(font);
+		int widest = 0;
+		for (String line : lines)
+		{
+			if (compact) line = line.replace(" Current Kill Streak:", " Streak:").replace("Longest Kill Streak:",
+				"Longest:");
+			panelComponent.getChildren().add(LineComponent.builder().left(line).leftFont(font).rightFont(font).build());
+			widest = Math.max(widest, fm.stringWidth(line));
+		}
+		panelComponent.setPreferredSize(new Dimension(widest + 2 * b + SHADOW_PX, 0));
+		return super.render(graphics);
 	}
 
 	/** The style to show: the pinned one while auto-switch is off; else the
