@@ -10,8 +10,7 @@ import net.runelite.api.kit.KitType;
 /** One fight's log for the match body: the local player's own items, worn sets, levels, prayers, Hitpoints level,
  *  attacks, hitsplats no attack took and vengeance casts, one record each, and each stretch of quiet client ticks as
  *  one N record; no text once a bound is broken. */
-final class PerfLog
-{
+final class PerfLog {
     static final int LIMIT = 65_536;
     private static final String TYPES = "IGSABHUV";
     private static final int[] CAPS = {256, 64, 4_000, 2_000};
@@ -29,28 +28,24 @@ final class PerfLog
     /** Client ticks since the last record in which no record came. */
     private int quiet;
 
-    PerfLog(boolean lms, IntFunction<int[]> stats)
-    {
+    PerfLog(boolean lms, IntFunction<int[]> stats) {
         this.stats = stats;
         records.add("L4," + (lms ? 1 : 0));
     }
 
     /** {@code tick} counted from the first state's. */
-    int tick(int tick)
-    {
+    int tick(int tick) {
         return tick - base;
     }
 
     /** The local player at {@code tick}: its new items and worn set first, then a state record when any changed. */
-    void state(int tick, PerfFight.Self s)
-    {
+    void state(int tick, PerfFight.Self s) {
         if (base < 0) base = tick;
         var set = new StringBuilder();
         for (var k : SLOTS) set.append(s.gear[k.getIndex()]).append(',');
         String key = set.append(s.ring).append(',').append(s.ammo).toString();
         Integer n = sets.get(key);
-        if (n == null)
-        {
+        if (n == null) {
             for (var k : SLOTS) item(s.gear[k.getIndex()]);
             item(s.ring);
             item(s.ammo);
@@ -66,8 +61,7 @@ final class PerfLog
         put('S', tick(tick), "S," + tick(tick) + "," + now);
     }
 
-    private void item(int id)
-    {
+    private void item(int id) {
         int[] b = id > 0 && !items.contains(id) ? PerfCalc.stats(stats, id) : null;
         if (b == null) return;
         items.add(id);
@@ -78,12 +72,10 @@ final class PerfLog
 
     /** A client tick ended (after its records): counted as quiet when no record came in it, from the first state on;
      *  a stretch past 60,000 ticks drops the log. */
-    void endTick()
-    {
+    void endTick() {
         if (base < 0 || broken) return;
         if (wrote) wrote = false;
-        else if (++quiet > 60_000)
-        {
+        else if (++quiet > 60_000) {
             broken = true;
             records.clear();
         }
@@ -91,14 +83,12 @@ final class PerfLog
 
     /** One record of {@code type} at {@code tick} (0 for a record without one), after an N record for the quiet ticks
      *  before it; a broken bound drops the log. */
-    void put(char type, int tick, Object record)
-    {
+    void put(char type, int tick, Object record) {
         int t = TYPES.indexOf(type), c = Math.min(t, CAPS.length - 1);
         broken |= tick < 0 || tick > 60_000 || tick < last[t] || ++counts[c] > CAPS[c];
         last[t] = tick;
         if (broken) records.clear();
-        else
-        {
+        else {
             if (quiet > 0) records.add("N," + quiet);
             records.add(record);
         }
@@ -108,8 +98,7 @@ final class PerfLog
 
     /** The records joined by ';', with an N record for the quiet ticks at the end; null once a bound was broken or
      *  past {@link #LIMIT} characters. */
-    String text()
-    {
+    String text() {
         if (broken) return null;
         var sb = new StringBuilder();
         for (Object r : records) sb.append(sb.length() == 0 ? "" : ";").append(r);
@@ -119,11 +108,9 @@ final class PerfLog
 
     /** {@code text} as the match body carries it: standard Base64 (padded, one line) of the zlib stream (best
      *  compression) of its ASCII bytes. */
-    static String pack(String text)
-    {
+    static String pack(String text) {
         Deflater d = new Deflater(Deflater.BEST_COMPRESSION);
-        try
-        {
+        try {
             d.setInput(text.getBytes(StandardCharsets.US_ASCII));
             d.finish();
             var out = new ByteArrayOutputStream(Math.max(64, text.length() / 4));
@@ -131,8 +118,7 @@ final class PerfLog
             while (!d.finished()) out.write(buf, 0, d.deflate(buf));
             return Base64.getEncoder().encodeToString(out.toByteArray());
         }
-        finally
-        {
+        finally {
             d.end();
         }
     }

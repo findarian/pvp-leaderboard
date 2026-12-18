@@ -1,41 +1,16 @@
 package com.pvp.leaderboard;
 
-import net.runelite.client.*;
+import java.util.*;
 
 /**
- * Single source of truth for cross-service URLs used by the plugin.
+ * The worlds and map areas the fight tracking reads.
  */
-public final class PvpConsts
-{
-    /**
-     * The website origin: the static site, the leaderboard shards and the
-     * whitelist. Used as the base for {@code /whitelist.json},
-     * {@code /rank_idx/...}, {@code /profile.html?player=...}, etc. The bare
-     * origin opens the website's landing page.
-     */
-    public static final String SITE_URL = "https://pvp-leaderboard.com";
+public final class PvpConsts {
+    /** The PvP Arena worlds. */
+    public static final Set<Integer> ARENA_WORLDS = Set.of(578, 558, 570);
 
-    /** The REST API's stage base: {@code /matchresult}, {@code /user}, {@code /matches}, ... */
-    public static final String API_BASE_URL = "https://l5xya0wf0d.execute-api.us-east-1.amazonaws.com/prod";
-
-    /**
-     * WebSocket endpoint for the socket-lobby system. The trailing
-     * {@code /prod} is the stage segment.
-     *
-     * <p>The plugin appends a per-install identifier on the query string
-     * and a {@code User-Agent: RuneLite/<ver>} header at {@code $connect}.
-     */
-    public static final String SOCKET_URL = "wss://api.pvp-leaderboard.com/prod";
-
-    public static final String VERSION = "2.1.7";
-
-    /** The {@code User-Agent} of the plugin's own requests (the socket's
-     *  $connect, the membership feed). */
-    public static final String USER_AGENT = "RuneLite/" + RuneLiteProperties.getVersion();
-
-    // ------------------------------------------------------------------
-    // LMS (Last Man Standing) freeze-log detection
-    // ------------------------------------------------------------------
+    /** The Deadman world: a fight there is a DMM fight. */
+    public static final int DMM_WORLD = 345;
 
     /**
      * Template-coordinate bounding boxes (plane 0) for the two LMS
@@ -58,12 +33,11 @@ public final class PvpConsts
     };
 
     /**
-     * True iff {@code world} hosts Last Man Standing (390, 559, 580).
-     * Freeze-log detection is gated on the player being on one of these
-     * worlds AND physically inside an {@link #LMS_AREAS} rectangle.
+     * True iff {@code world} hosts Last Man Standing (390, 559, 580). A
+     * fight is kept open longer while the player is on one of these worlds
+     * AND physically inside an {@link #LMS_AREAS} rectangle.
      */
-    public static boolean isLmsWorld(int world)
-    {
+    public static boolean isLmsWorld(int world) {
         return world == 390 || world == 559 || world == 580;
     }
 
@@ -74,28 +48,18 @@ public final class PvpConsts
      * plane is intentionally not consulted (the y-band is unique to the
      * instanced arenas, and the arenas span a single plane).
      */
-    public static boolean isInLmsArea(int x, int y)
-    {
+    public static boolean isInLmsArea(int x, int y) {
         return in(x, y, LMS_AREAS[0]) || in(x, y, LMS_AREAS[1]);
-    }
-
-    public static final int[] FFA_AREA = {3263, 4735, 3391, 4864};
-
-    public static boolean isFfaArea(int x, int y)
-    {
-        return in(x, y, FFA_AREA);
     }
 
     public static final int[] BOUNTY_AREA = {3338, 3989, 3501, 4139};
 
-    public static boolean isBountyArea(int x, int y)
-    {
+    public static boolean isBountyArea(int x, int y) {
         return in(x, y, BOUNTY_AREA);
     }
 
     /** {@code (x, y)} inside the inclusive rectangle {@code {minX, minY, maxX, maxY}}. */
-    private static boolean in(int x, int y, int[] r)
-    {
+    private static boolean in(int x, int y, int[] r) {
         return x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
     }
 }

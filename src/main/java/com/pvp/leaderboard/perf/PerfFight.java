@@ -28,7 +28,6 @@
 package com.pvp.leaderboard.perf;
 
 import lombok.*;
-import com.pvp.leaderboard.game.FightItems;
 import java.util.*;
 import java.util.function.*;
 import net.runelite.api.Actor;
@@ -47,8 +46,7 @@ import static java.util.Arrays.*;
 /** One fight against one opponent: each side's totals, the attacks waiting for their hitsplats, the stats and the log;
  *  the local player as measured, the opponent as assumed. Adapted from PvP Performance Tracker's Fighter,
  *  FightPerformance, FightLogEntry, HitsplatInfo and its hitsplat matching. */
-final class PerfFight
-{
+final class PerfFight {
     private static final int WEAPON = KitType.WEAPON.getIndex();
     private static final int[] STAFF_SPECS = {SOTD_SPECIAL_START, SOTD_SPECIAL_EXTRA,
         STAFF_OF_LIGHT_SPECIAL_START, STAFF_OF_LIGHT_SPECIAL_EXTRA,
@@ -73,12 +71,8 @@ final class PerfFight
     final boolean lms;
     final Side me = new Side(), them = new Side();
     int lastTick;
-    /** Held whole at some point (a running tournament match's fight in the arena). */
-    boolean held;
     /** The build the fight opened with ({@link #build(boolean, int, boolean, int)}), or null. */
     String build;
-    /** The items read when the fight opened, or null. */
-    FightItems items;
     /** The opponent's vengeance is up: seen cast, not yet fired. */
     boolean oppVeng;
     /** The tick of the opponent's last attack on the local player; -1 for none. */
@@ -109,8 +103,7 @@ final class PerfFight
 
     /** {@code defLevel}: the local defence level the build or the loadout is read from. */
     PerfFight(String opponent, int world, boolean lms, boolean arena, int defLevel, int hp, int tick,
-        IntFunction<int[]> stats)
-    {
+        IntFunction<int[]> stats) {
         this.opponent = opponent;
         this.world = world;
         this.lms = lms;
@@ -126,8 +119,7 @@ final class PerfFight
      *  {@link PerfCalc#PRAYERS}); worn item ids by KitType index, the ring and the ammo (-1 none); the real Prayer
      *  level; Zeal unlocked with its Attack and Strength; the hitpoints and the Hitpoints level. */
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    static final class Self
-    {
+    static final class Self {
         final int[] lv;
         final int prayers;
         final int[] gear;
@@ -138,22 +130,19 @@ final class PerfFight
     }
 
     /** Worn item ids by KitType index, -1 for a slot without an item. */
-    static int[] worn(Player p)
-    {
+    static int[] worn(Player p) {
         int[] out = new int[KitType.values().length];
         fill(out, -1);
         var c = p == null ? null : p.getPlayerComposition();
         int[] ids = c == null ? null : c.getEquipmentIds();
-        for (int i = 0; ids != null && i < min(ids.length, out.length); i++)
-        {
+        for (int i = 0; ids != null && i < min(ids.length, out.length); i++) {
             if (ids[i] > PlayerComposition.ITEM_OFFSET) out[i] = ids[i] - PlayerComposition.ITEM_OFFSET;
         }
         return out;
     }
 
     /** The worn weapon's id, -1 for none. */
-    private static int weapon(Player p)
-    {
+    private static int weapon(Player p) {
         var c = p == null ? null : p.getPlayerComposition();
         int[] ids = c == null ? null : c.getEquipmentIds();
         return ids != null && ids.length > WEAPON && ids[WEAPON] > PlayerComposition.ITEM_OFFSET
@@ -161,8 +150,7 @@ final class PerfFight
     }
 
     /** The tiles between two players, -1 when unknown. */
-    private static int distance(Player a, Player b)
-    {
+    private static int distance(Player a, Player b) {
         WorldPoint p = a.getWorldLocation(), q = b.getWorldLocation();
         return p == null || q == null ? -1 : p.distanceTo2D(q);
     }
@@ -170,15 +158,13 @@ final class PerfFight
     /** The build a match result names: in Last Man Standing the game's active build {@code lmsBuild} (0 max_med,
      *  1 zerker, 2 pure); in the PvP Arena the loadout the real Defence level {@code def} sets (over 50 max_med, over 1
      *  zerker, else pure); null elsewhere, and for another {@code lmsBuild}. */
-    static String build(boolean lms, int lmsBuild, boolean arena, int def)
-    {
+    static String build(boolean lms, int lmsBuild, boolean arena, int def) {
         if (lms) return lmsBuild >= 0 && lmsBuild < BUILDS.length ? BUILDS[lmsBuild] : null;
         return arena ? BUILDS[def > 50 ? 0 : def > 1 ? 1 : 2] : null;
     }
 
     /** The local player as measured; the build's or the loadout's levels in Last Man Standing and the arena. */
-    private PerfHit.Fighter mine(Self s)
-    {
+    private PerfHit.Fighter mine(Self s) {
         var f = new PerfHit.Fighter(lms || arena ? table : s.lv, s.prayers, s.gear, s.ring, s.ammo, stats, true);
         f.hp = s.hp;
         f.hpLv = s.hpLv;
@@ -186,24 +172,21 @@ final class PerfFight
     }
 
     /** The opponent as assumed, wearing {@code gear}, with {@code prayers}, on its last health bar's hitpoints. */
-    private PerfHit.Fighter theirs(int[] gear, int prayers)
-    {
+    private PerfHit.Fighter theirs(int[] gear, int prayers) {
         var f = new PerfHit.Fighter(table, prayers, gear, -1, -1, stats, false);
         if (barHp > 0) f.hp = barHp;
         return f;
     }
 
     /** The reading of the tick before {@code tick}: 0 the last, 2 the one before it; -1 for none. */
-    private int before(int tick)
-    {
+    private int before(int tick) {
         return readTick == tick - 1 ? 0 : readBefore == tick - 1 ? 2 : -1;
     }
 
     /** One attack; {@code ours} when the local player attacked; {@code self}: the local player at the attack. A
      *  protection switched on during the attack's tick is flag 2, one switched off flag 3; a ranged attack with an empty
      *  weapon slot uses the weapon worn the tick before. */
-    void attack(boolean ours, Player attacker, Player defender, Anim anim, int tick, Self self)
-    {
+    void attack(boolean ours, Player attacker, Player defender, Anim anim, int tick, Self self) {
         foe = ours ? defender : attacker;
         int[] opp = worn(foe), g = ours ? self.gear : opp;
         int k = before(tick), side = ours ? 0 : 1;
@@ -244,8 +227,7 @@ final class PerfFight
         e.robed = REVERSED.contains(g[WEAPON]) ? !robed : anim.style != MAGIC && robed;
         if (flag % 2 == 0 && (ours || special(anim)))
             e.lost = PerfHit.of(lms, ours ? m : assumed, ours ? assumed : m, anim, 1, stacks, procs).avg - h.avg;
-        if (ours)
-        {
+        if (ours) {
             owns.removeIf(o -> o.tick < tick - 3);
             owns.add(e);
         }
@@ -256,8 +238,7 @@ final class PerfFight
         e.blood = anim.style == MAGIC && stream(SPELLS).anyMatch(z -> defender.hasSpotAnim(z[2]));
         e.heals = ours && (PerfCalc.heals(anim, g) || e.blood);
         log.put(ours ? 'A' : 'H', e.rel, e);
-        if (anim.style == MAGIC)
-        {
+        if (anim.style == MAGIC) {
             s.magicAttacks++;
             s.magicExpected += h.acc;
             if (defender.hasSpotAnim(FAILEDSPELL_IMPACT)) return;
@@ -271,11 +252,9 @@ final class PerfFight
     /** The spell of an Ancient {@code cast}, from its graphic on {@code target}: of the cast's two sizes (rush and
      *  blitz, or burst and barrage) the highest shown, a blitz's or a burst's graphic as the cast's own (they never
      *  share a cast; the game names ice's two the other way round); the cast when none shows, as on a splash. */
-    private static Anim spell(Anim cast, Player target)
-    {
+    private static Anim spell(Anim cast, Player target) {
         int multi = cast == Anim.MAGIC_ANCIENT_MULTI_TARGET ? 1 : 0;
-        for (int i = 7; i >= 0; i--)
-        {
+        for (int i = 7; i >= 0; i--) {
             int size = i / 4 + 2 * multi, el = i % 4;
             if (target.hasSpotAnim(SPELLS[size][el]) || (size == 1 || size == 2) && target.hasSpotAnim(SPELLS[3 - size][el]))
                 return Anim.values()[Anim.MAGIC_ANCIENT_SMOKE_RUSH.ordinal() + 8 * multi + i];
@@ -285,8 +264,7 @@ final class PerfFight
 
     /** Magic experience without a spell's animation: a barrage cast while the animation was stalled; it waits for its
      *  hitsplat like a cast one, unless it splashed. On the tick of the local player's vengeance cast it is none. */
-    void ghost(Player opp, int tick, Self self)
-    {
+    void ghost(Player opp, int tick, Self self) {
         if (tick <= ghostTick || tick == vengAt) return;
         ghostTick = tick;
         foe = opp;
@@ -303,8 +281,7 @@ final class PerfFight
 
     /** The local player's ({@code head}, {@code weapon}) and the opponent's overheads and weapons at {@code tick}, the
      *  reading before kept. */
-    void tick(int tick, HeadIcon head, int weapon)
-    {
+    void tick(int tick, HeadIcon head, int weapon) {
         System.arraycopy(heads, 0, heads, 2, 2);
         System.arraycopy(weapons, 0, weapons, 2, 2);
         readBefore = readTick;
@@ -316,21 +293,18 @@ final class PerfFight
     }
 
     /** The local player cast Vengeance at {@code tick}. */
-    void vengeance(int tick)
-    {
+    void vengeance(int tick) {
         vengAt = tick;
         log.put('V', log.tick(tick), "V," + log.tick(tick));
     }
 
     /** The local player at {@code tick}, logged when it changed. */
-    void state(int tick, Self self)
-    {
+    void state(int tick, Self self) {
         log.state(tick, self);
     }
 
     /** The local player's hitpoints now; a rise counts as healed. */
-    void hp(int current)
-    {
+    void hp(int current) {
         if (current > prevHp) me.healed += current - prevHp;
         prevHp = current;
     }
@@ -338,10 +312,8 @@ final class PerfFight
     /** The first of the opponent's attacks, in attack order, that lands on {@code tick} (its delay at its distance
      *  through one tick later, two with more than one hitsplat; its lookback with no distance) with a hitsplat still to
      *  come once {@code used} of them are given: its tick and max hit; null for none. */
-    int[] due(int tick, int used)
-    {
-        for (var e : pending)
-        {
+    int[] due(int tick, int used) {
+        for (var e : pending) {
             int d = PerfCalc.delay(e.anim, e.dist), left = e.hits - e.matched;
             if (e.ours || left <= 0 || tick < e.tick + max(0, d)
                 || tick > e.tick + (d < 0 ? e.lookback() : d + (e.hits > 1 ? 2 : 1))) continue;
@@ -353,11 +325,9 @@ final class PerfFight
 
     /** The ticks from {@code tick} to the nearest expected landing of an opponent attack still waiting then (within its
      *  lookback, a hitsplat still to come); MAX_VALUE for none. */
-    int gap(int tick)
-    {
+    int gap(int tick) {
         int best = Integer.MAX_VALUE;
-        for (var e : pending)
-        {
+        for (var e : pending) {
             if (e.ours || e.matched >= e.hits || e.tick > tick || tick - e.tick > e.lookback()) continue;
             best = min(best, abs(tick - e.tick - max(0, PerfCalc.delay(e.anim, e.dist))));
         }
@@ -367,11 +337,9 @@ final class PerfFight
     /** The last tick, from {@code before} on, an attack of one side ({@code ours}: the local player's) started before
      *  {@code before} and waiting for its hitsplats can land: its delay at its distance plus one tick, two with more
      *  than one hitsplat, else its lookback; -1 for none. */
-    int inFlight(boolean ours, int before)
-    {
+    int inFlight(boolean ours, int before) {
         int last = -1;
-        for (var e : pending)
-        {
+        for (var e : pending) {
             if (e.ours != ours || e.tick >= before || e.matched >= e.hits) continue;
             int d = PerfCalc.delay(e.anim, e.dist), end = e.tick + (d < 0 ? e.lookback() : d + (e.hits > 1 ? 2 : 1));
             if (end >= before) last = max(last, end);
@@ -382,12 +350,10 @@ final class PerfFight
     /** Whether a hitsplat of {@code amount} on the opponent on {@code tick}, not the local player's own, is the delayed
      *  hit of the local player's ancient godsword special: at most 25, 8 ticks after the special's own hitsplat, one
      *  per special. It heals the local player. */
-    boolean sacrifice(int tick, int amount)
-    {
+    boolean sacrifice(int tick, int amount) {
         sacrifices.removeIf(t -> t < tick);
         boolean ours = amount >= 1 && amount <= SACRIFICE_MAX && sacrifices.remove(Integer.valueOf(tick));
-        if (ours)
-        {
+        if (ours) {
             healTick = tick;
             healOrder = 0;
             healOwn = -1;
@@ -400,21 +366,18 @@ final class PerfFight
      *  local player healed on it, -1 when it ended the fight or is unknown) to the attacks waiting for them, adds each
      *  landed attack's KO chance and the rebounds' ({@link #rebounds}); then keeps the opponent's health bar of that
      *  tick. True when the local player's vengeance, up with {@code veng}, fired. */
-    boolean settle(int now, List<Splat> splats, boolean solo, int startHp, int heal, boolean veng)
-    {
+    boolean settle(int now, List<Splat> splats, boolean solo, int startHp, int heal, boolean veng) {
         int tick = now - 1, bar = -1;
         solo &= startHp >= 0;
         List<Splat> incoming = new ArrayList<>(splats), hits = new ArrayList<>(), left = new ArrayList<>();
-        for (Splat s : splats)
-        {
+        for (Splat s : splats) {
             boolean theirs = !s.onMe(opponent);
             if (solo || theirs) hits.add(s);
             if (theirs && s.ratio >= 0 && s.scale > 0) bar = PerfCalc.hpBefore(s.ratio, s.scale, 99, 0, over);
         }
         if (hits.isEmpty()) return false;
         int expected = 0;
-        for (var e : pending)
-        {
+        for (var e : pending) {
             if ((solo || e.ours) && tick - e.tick <= max(5, e.lookback())) expected += e.hits;
         }
         dropRetaliation(hits, incoming, expected, left);
@@ -422,8 +385,7 @@ final class PerfFight
         match(true, hits, now, tick, landed, startHp, heal);
         int taken = solo ? match(false, hits, now, tick, landed, startHp, heal) : 0;
         Map<Integer, List<Pending>> groups = new TreeMap<>();
-        for (var e : landed)
-        {
+        for (var e : landed) {
             if (e.hitTick >= 0) groups.computeIfAbsent(e.hitTick * 2 + (e.ours ? 1 : 0), k -> new ArrayList<>()).add(e);
         }
         for (var g : groups.values()) chances(g);
@@ -437,15 +399,11 @@ final class PerfFight
     /** Vengeance and recoil splats beyond the hits the waiting attacks can make, moved to {@code left}: each matches 75%
      *  (vengeance; less under the holder's "Taste vengeance!") or 10% plus one (recoil) of a hit the other player took
      *  that tick. */
-    private void dropRetaliation(List<Splat> hits, List<Splat> incoming, int expected, List<Splat> left)
-    {
-        for (int round = 0, rounds = hits.size() * 2; hits.size() > expected && round < rounds; round++)
-        {
+    private void dropRetaliation(List<Splat> hits, List<Splat> incoming, int expected, List<Splat> left) {
+        for (int round = 0, rounds = hits.size() * 2; hits.size() > expected && round < rounds; round++) {
             Splat drop = null;
-            for (Splat h : hits)
-            {
-                for (Splat in : incoming)
-                {
+            for (Splat h : hits) {
+                for (Splat in : incoming) {
                     if (in.onMe(opponent) == h.onMe(opponent)) continue;
                     int veng = max(1, in.amount * 3 / 4);
                     if (h.amount == veng || h.amount == in.amount / 10 + 1 || h.amount < veng && taste(in.actor)) drop = h;
@@ -458,8 +416,7 @@ final class PerfFight
         }
     }
 
-    private static boolean taste(Actor a)
-    {
+    private static boolean taste(Actor a) {
         return "Taste vengeance!".equals(a.getOverheadText());
     }
 
@@ -469,46 +426,38 @@ final class PerfFight
      *  seen, recoil when seen, the damned recoil when the holder wears it; on the local player against {@code hp},
      *  capped at it less the tick's heal, on the opponent against {@code bar}, or its rebound's own reading. */
     private boolean rebounds(List<Splat> left, List<Splat> all, List<Pending> landed, int tick, int hp, int heal,
-        boolean veng, int bar)
-    {
+        boolean veng, int bar) {
         int[] foeGear = worn(foe);
         int used = 0, onMe = 0, onThem = 0, rel = log.tick(tick);
-        for (Splat s : left)
-        {
+        for (Splat s : left) {
             boolean mine = s.onMe(opponent);
             int k = kind(s, all, mine ? oppVeng : veng, PerfCalc.recoils(mine ? foeGear : myGear));
-            if (mine)
-            {
-                if (!s.guess)
-                {
+            if (mine) {
+                if (!s.guess) {
                     log.put('U', rel, "U," + rel + "," + k + "," + s.amount + "," + max(0, hp - used) + ","
                         + (heal < 0 ? "" : heal));
                 }
                 used += s.amount;
                 onMe |= k == 3 ? 0 : k;
             }
-            else if (k > 0 && k < 3)
-            {
+            else if (k > 0 && k < 3) {
                 onThem |= k;
                 if (s.ratio >= 0 && s.scale > 0) bar = PerfCalc.hpBefore(s.ratio, s.scale, 99, s.amount, over);
             }
         }
         boolean fired = false;
-        for (var e : landed)
-        {
+        for (var e : landed) {
             if (e.hitTick != tick) continue;
             int kinds = e.ours ? (oppVeng ? 1 : 0) | onMe | (PerfCalc.recoils(foeGear) ? 4 : 0)
                 : (veng ? 1 : 0) | onThem | (PerfCalc.recoils(myGear) ? 4 : 0), on = e.ours ? hp : bar;
             Double ko = kinds == 0 ? null : PerfHit.rebound(e.hit, e.anim, kinds, on, e.ours ? hp - max(0, heal) : on,
                 e.order());
-            if (ko != null && ko > 0)
-            {
+            if (ko != null && ko > 0) {
                 Side s = e.ours ? them : me;
                 s.kos++;
                 s.survive *= 1 - ko;
             }
-            if ((kinds & 1) > 0 && e.dmg > 0)
-            {
+            if ((kinds & 1) > 0 && e.dmg > 0) {
                 if (e.ours) oppVeng = false;
                 else fired = true;
             }
@@ -519,11 +468,9 @@ final class PerfFight
     /** What a hitsplat no attack took is, from the hits on the other player that tick: 1 vengeance (75%, or under it
      *  with vengeance {@code up} or its text), 2 recoil (10% plus one), 3 the damned recoil (15%, when {@code damned}),
      *  else 0. */
-    private int kind(Splat s, List<Splat> all, boolean up, boolean damned)
-    {
+    private int kind(Splat s, List<Splat> all, boolean up, boolean damned) {
         int k = 0;
-        for (Splat in : all)
-        {
+        for (Splat in : all) {
             if (in.onMe(opponent) == s.onMe(opponent) || in.amount < 1) continue;
             int veng = max(1, in.amount * 3 / 4);
             if (s.amount == veng) return 1;
@@ -539,25 +486,20 @@ final class PerfFight
      *  attacks' damage that tick; the local player's from {@code startHp} less the earlier attacks' damage that tick,
      *  its KO chance from that plus the tick's {@code heal}: food first, the part from an own healing hit landing that
      *  tick ({@link PerfCalc#ownHeal}, else all of it) ordered by who was processed first. The damage they took. */
-    private int match(boolean ours, List<Splat> all, int now, int tick, List<Pending> landed, int startHp, int heal)
-    {
+    private int match(boolean ours, List<Splat> all, int now, int tick, List<Pending> landed, int startHp, int heal) {
         List<Splat> hits = new ArrayList<>();
-        for (Splat s : all)
-        {
+        for (Splat s : all) {
             if (s.onMe(opponent) != ours) hits.add(s);
         }
         List<Pending> waiting = new ArrayList<>();
-        for (var e : pending)
-        {
+        for (var e : pending) {
             if (e.ours == ours && now - e.tick <= max(5, e.lookback())) waiting.add(e);
         }
         waiting.sort(Comparator.comparingInt(e -> e.tick));
         List<Pending> mauls = new ArrayList<>();
         int maulHits = 0, spent = 0;
-        for (var e : waiting)
-        {
-            if (now - e.tick > e.lookback() || e.hits <= e.matched)
-            {
+        for (var e : waiting) {
+            if (now - e.tick > e.lookback() || e.hits <= e.matched) {
                 pending.remove(e);
                 continue;
             }
@@ -567,21 +509,17 @@ final class PerfFight
             int n = 0, dmg = 0;
             boolean guess = false;
             Splat last = null;
-            for (Iterator<Splat> it = hits.iterator(); n < want && it.hasNext(); n++)
-            {
+            for (Iterator<Splat> it = hits.iterator(); n < want && it.hasNext(); n++) {
                 last = it.next();
                 dmg += last.amount;
                 guess |= last.guess;
                 it.remove();
                 all.remove(last);
             }
-            if (n > 0)
-            {
-                if (ours)
-                {
+            if (n > 0) {
+                if (ours) {
                     int ratio = last.ratio, scale = last.scale;
-                    if (ratio < 0 || scale <= 0)
-                    {
+                    if (ratio < 0 || scale <= 0) {
                         ratio = last.actor.getHealthRatio();
                         scale = last.actor.getHealthScale();
                     }
@@ -591,22 +529,19 @@ final class PerfFight
                     e.ended |= ratio == 0;
                     e.landed(n, dmg, tick, hp, before > 0 ? before : null);
                     if (e.anim == Anim.MELEE_ANCIENT_GODSWORD_SPEC && dmg > 0) sacrifices.add(tick + SACRIFICE_TICKS);
-                    if (e.heals && dmg > 0)
-                    {
+                    if (e.heals && dmg > 0) {
                         healTick = tick;
                         healOrder = e.order();
                         healOwn = PerfCalc.ownHeal(e.anim, e.blood, dmg);
                     }
                 }
-                else
-                {
+                else {
                     int before = max(0, startHp - spent), h = max(0, heal);
                     boolean own = healTick == tick;
                     int mine = !own ? 0 : healOwn < 0 ? h : min(healOwn, h);
                     e.ended |= !guess && heal < 0 && dmg >= before;
                     e.guess |= guess;
-                    if (e.matched == 0)
-                    {
+                    if (e.matched == 0) {
                         e.lheal = heal;
                         e.oheal = mine;
                         e.koHp = before + h - (healOrder == 1 ? mine : 0);
@@ -619,18 +554,15 @@ final class PerfFight
                 spent += dmg;
                 landed.add(e);
                 if (!ours && e.gmaul && e.matched == 2 && tick == e.tick) them.sa.add(1, e);
-                if (e.gmaul)
-                {
+                if (e.gmaul) {
                     mauls.add(e);
                     maulHits += n;
                 }
             }
             if (e.matched >= e.hits || e.gmaul && e.tick == tick || e.hits > e.anim.hits && e.hitTick >= 0) pending.remove(e);
         }
-        if (maulHits >= 2)
-        {
-            for (var g : mauls)
-            {
+        if (maulHits >= 2) {
+            for (var g : mauls) {
                 g.hit.max *= maulHits;
                 g.hit.min *= maulHits;
             }
@@ -641,26 +573,22 @@ final class PerfFight
     /** One attacker's attacks that landed on one tick, in order: each one's KO chance from the hitpoints before it,
      *  settled by who was processed first. A dragon claws special or a dark bow shot that ended the fight before all
      *  of it landed counts with no heal, once. */
-    private void chances(List<Pending> group)
-    {
+    private void chances(List<Pending> group) {
         group.sort(Comparator.comparingInt(e -> e.tick));
         Pending last = group.get(group.size() - 1);
         Integer hp = group.get(0).hpBefore;
-        if (last.hpBefore != null)
-        {
+        if (last.hpBefore != null) {
             hp = last.hpBefore - last.dmg;
             for (var e : group) hp += e.dmg;
         }
-        for (var e : group)
-        {
+        for (var e : group) {
             Integer before = e.ours ? hp : e.koHp, heal = e.heal();
             boolean end = heal == null && e.ended && e.halves();
             Integer at = end ? Integer.valueOf(0) : heal;
             Double ko = before == null || e.early ? null : PerfHit.ko(e.hit, e.anim, before, at, e.order());
             if (!e.early && e.koAlt >= 0) ko = PerfHit.mean(ko, PerfHit.ko(e.hit, e.anim, e.koAlt, at, e.order()));
             e.early |= end;
-            if (ko != null && ko > 0)
-            {
+            if (ko != null && ko > 0) {
                 Side s = e.ours ? me : them;
                 s.kos++;
                 s.survive *= 1 - ko;
@@ -670,8 +598,7 @@ final class PerfFight
     }
 
     /** A client tick ended, after its records: the log counts it when it was quiet. */
-    void endTick()
-    {
+    void endTick() {
         log.endTick();
     }
 
@@ -679,22 +606,19 @@ final class PerfFight
      *  the opponent's expected damage, both sides' special attacks (the local player's also as the ones with a special
      *  animation) where they keep the bounds of {@link FightMerge#specials}, and the log, packed, when its text kept its
      *  bounds; null when no attack was seen. */
-    Map<String, String> values()
-    {
+    Map<String, String> values() {
         if (me.attacks + them.attacks == 0) return null;
         String[] s = stats(true);
         Map<String, String> v = new LinkedHashMap<>();
         v.put("pf_v", "2");
         if (build != null) v.put("fight_build", build);
         String[] keys = {"pf_op", "pf_ed", null, "pf_mh", "pf_pr", "pf_hp", "pf_rh", "pf_ko", "pf_gb"};
-        for (int i = 0; i < keys.length; i++)
-        {
+        for (int i = 0; i < keys.length; i++) {
             if (keys[i] != null) v.put(keys[i], s[i]);
         }
         v.put("pf_oed", stats(false)[1]);
         String sa = me.sa.text(true), osa = them.sa.text(true);
-        if (FightMerge.specials(sa))
-        {
+        if (FightMerge.specials(sa)) {
             v.put("pf_sa", sa);
             v.put("pf_sas", me.seen.text(false));
         }
@@ -707,8 +631,7 @@ final class PerfFight
     /** One side's ten values as stored: off-pray, expected damage, damage dealt, magic hits, offensive prayer,
      *  hitpoints healed, hits on robes, KO chances, ghost barrages, special attacks; "-" for what the client cannot see
      *  of the opponent. */
-    String[] stats(boolean mine)
-    {
+    String[] stats(boolean mine) {
         Side s = mine ? me : them, o = mine ? them : me;
         return new String[]{s.offPray + "/" + s.attacks, String.valueOf(round(s.expected)), String.valueOf(s.dealt),
             s.magicHits + "/" + s.magicAttacks + "/" + String.format(Locale.ROOT, "%.1f", s.magicExpected),
@@ -717,10 +640,9 @@ final class PerfFight
             mine ? s.ghosts + "/" + round(s.ghostExpected) : "-", s.sa.text(true)};
     }
 
-    /** One side's totals; {@code unowned} is the poison, venom and burn part of {@code dealt}. */
-    static final class Side
-    {
-        int attacks, offPray, prayed, magicAttacks, magicHits, healed, robeHits, ghosts, dealt, unowned, kos;
+    /** One side's totals. */
+    static final class Side {
+        int attacks, offPray, prayed, magicAttacks, magicHits, healed, robeHits, ghosts, dealt, kos;
         /** The tick a hit of this side ended the other player; -1 before. */
         int ended = -1;
         double expected, magicExpected, ghostExpected, survive = 1;
@@ -730,8 +652,7 @@ final class PerfFight
 
         /** Soulreaper axe stacks for this attack: one more per hit up to five, spent by the special, one lost per 50
          *  ticks. */
-        private int stacks(Anim anim, int tick)
-        {
+        private int stacks(Anim anim, int tick) {
             if (stackTick >= 0 && stacks > 0) stacks = max(0, stacks - max(0, tick - stackTick) / 50);
             int now = stacks;
             stacks = anim == Anim.MELEE_SOULREAPER_AXE_SPEC ? 0 : min(5, stacks + 1);
@@ -742,14 +663,12 @@ final class PerfFight
 
     /** One side's special attacks: off the defender's prayer, all, on robes, and the expected damage lost into the
      *  defender's prayer. */
-    static final class Specials
-    {
+    static final class Specials {
         int off, total, robes;
         double lost;
 
         /** {@code n} specials of attack {@code e}, each with its prayer, robes and lost damage. */
-        void add(int n, Pending e)
-        {
+        void add(int n, Pending e) {
             total += n;
             if (e.flag % 2 == 1) off += n;
             if (e.robed) robes += n;
@@ -757,21 +676,18 @@ final class PerfFight
         }
 
         /** "off/total/lost/robes", lost rounded once; "off/total/robes" without {@code lost}. */
-        String text(boolean lost)
-        {
+        String text(boolean lost) {
             return off + "/" + total + "/" + (lost ? max(0, round(this.lost)) + "/" : "") + robes;
         }
     }
 
     /** A special attack's animation: every special one and the nightmare staves' special. */
-    static boolean special(Anim a)
-    {
+    static boolean special(Anim a) {
         return a.spec || a == Anim.MAGIC_VOLATILE_NIGHTMARE_STAFF_SPEC;
     }
 
     /** The local player's attack on {@code tick}, the last one; null for none. */
-    Pending own(int tick)
-    {
+    Pending own(int tick) {
         for (int i = owns.size() - 1; i >= 0; i--) if (owns.get(i).tick == tick) return owns.get(i);
         return null;
     }
@@ -779,16 +695,14 @@ final class PerfFight
     /** A hitsplat on the local player or the opponent, with the health bar read after it; on the local player, the
      *  fight it was given to and whether that was a guess. */
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-    static final class Splat
-    {
+    static final class Splat {
         final Actor actor;
         final int amount;
         int ratio = -1, scale = -1;
         PerfFight to;
         boolean guess;
 
-        boolean onMe(String opponent)
-        {
+        boolean onMe(String opponent) {
             return !opponent.equals(actor.getName());
         }
     }
@@ -797,8 +711,7 @@ final class PerfFight
      *  the attacker's hitpoints then, whether it is a blood spell; for an attack on the local player its landing tick's
      *  heal, the part of it from an own hit, and the hitpoints its KO chance is read from (with a second, averaged in,
      *  when the order against an own heal is unknown). */
-    final class Pending
-    {
+    final class Pending {
         final boolean ours, gmaul;
         final Anim anim;
         final int tick, rel, hits, stacks, flag, procs;
@@ -814,8 +727,7 @@ final class PerfFight
         double lost;
         int specials;
 
-        Pending(boolean ours, Anim anim, int tick, int rel, PerfHit.Hit hit, int stacks, int flag, int procs)
-        {
+        Pending(boolean ours, Anim anim, int tick, int rel, PerfHit.Hit hit, int stacks, int flag, int procs) {
             this.ours = ours;
             this.anim = anim;
             this.tick = tick;
@@ -828,41 +740,33 @@ final class PerfFight
             this.procs = procs;
         }
 
-        int lookback()
-        {
+        int lookback() {
             return anim.style.melee() ? 3 : anim.style == MAGIC ? 6 : 4;
         }
 
         /** Who was processed first, from its first hitsplat's delay ({@link PerfCalc#order}). */
-        int order()
-        {
+        int order() {
             return hitTick < 0 ? 0 : PerfCalc.order(hitTick - tick, PerfCalc.delay(anim, dist));
         }
 
         /** {@code n} hitsplats of {@code dmg} landed on {@code tick} on {@code now} hitpoints; {@code before}: the
          *  hitpoints before the attack's first, null to keep the last. */
-        void landed(int n, int dmg, int tick, int now, Integer before)
-        {
+        void landed(int n, int dmg, int tick, int now, Integer before) {
             this.dmg += dmg;
             matched += n;
             if (hitTick < 0) hitTick = tick;
             if (before != null) hpBefore = before;
-            if (anim == Anim.MELEE_DRAGON_CLAWS_SPEC)
-            {
+            if (anim == Anim.MELEE_DRAGON_CLAWS_SPEC) {
                 if (matched == 2 && after1 == null && now > 0) after1 = now - dmg;
                 if (matched >= hits && before2 == null && now > 0) before2 = now;
             }
-            else if (anim == Anim.RANGED_DARK_BOW || anim == Anim.RANGED_DARK_BOW_SPEC)
-            {
-                if (matched == n && n >= 2)
-                {
+            else if (anim == Anim.RANGED_DARK_BOW || anim == Anim.RANGED_DARK_BOW_SPEC) {
+                if (matched == n && n >= 2) {
                     stacked = true;
                     first |= now > 0;
                 }
-                else
-                {
-                    if (matched >= 1 && !first && now > 0)
-                    {
+                else {
+                    if (matched >= 1 && !first && now > 0) {
                         first = true;
                         after1 = now - dmg;
                     }
@@ -872,31 +776,27 @@ final class PerfFight
         }
 
         /** {@code n} specials for this attack of the local player's. */
-        void spent(int n)
-        {
+        void spent(int n) {
             specials += n;
             me.sa.add(n, this);
             if (special(anim)) me.seen.add(n, this);
         }
 
         /** A dragon claws special or a dark bow shot: two halves, with a heal between them. */
-        boolean halves()
-        {
+        boolean halves() {
             return anim == Anim.MELEE_DRAGON_CLAWS_SPEC || anim == Anim.RANGED_DARK_BOW || anim == Anim.RANGED_DARK_BOW_SPEC;
         }
 
         /** The hitpoints healed between the halves of a dragon claws special or a dark bow shot once all of it
          *  landed; null otherwise. */
-        Integer heal()
-        {
+        Integer heal() {
             boolean dbow = anim == Anim.RANGED_DARK_BOW || anim == Anim.RANGED_DARK_BOW_SPEC;
             if (matched < hits || !dbow && anim != Anim.MELEE_DRAGON_CLAWS_SPEC) return null;
             return !(dbow && stacked) && after1 != null && before2 != null ? max(0, before2 - after1) : 0;
         }
 
         /** The log record: A for the local player's attack, H for an attack on the local player. */
-        public String toString()
-        {
+        public String toString() {
             if (ours) return "A," + rel + "," + anim.name() + "," + stacks + "," + flag + "," + matched + ","
                 + (matched > 0 ? dmg : "") + "," + hp + "," + (dist < 0 ? "" : dist);
             Integer heal = guess ? null : heal();

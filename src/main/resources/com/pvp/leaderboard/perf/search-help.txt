@@ -14,7 +14,7 @@ W302	only fights on world 302
 W302 W330	either world
 #Your stats
 Put >, <, >=, <= or = before a number and a short name:
-op Off-pray, ed Expected damage, d Damage, m Magic luck, p Offensive prayer, hp HP healed, rh Hits on robes, ko KO chances, gb Ghost barrages, sa Special Attacks, mmr MMR change
+op Off-pray, ed Expected damage, d Damage, m Magic luck, p Offensive prayer, hp HP healed, rh Hits on robes, ko KO chances, gb Ghost barrages, sa Special Attacks
 >100ed	expected damage over 100
 <50d	damage under 50
 >=3ko	3 or more KO chances
@@ -24,8 +24,6 @@ op Off-pray, ed Expected damage, d Damage, m Magic luck, p Offensive prayer, hp 
 >5/10op	more than 5 off-pray hits and more than 10 attacks
 >+100ed	more than 100 expected damage above your opponent
 >-100ed	less than 100 expected damage below your opponent, or above
->0.1mmr	gained more than 0.1 MMR
-<0mmr	lost MMR
 #Special attacks
 >2sa	more than 2 specials off-prayer
 >50%sa	over half your specials off-prayer
@@ -50,12 +48,6 @@ sa: 1 specials off-prayer, 2 specials, 3 lost, 4 specials on robes
 Put opp in front:
 opp>50%op	your opponent's off-pray over 50%
 opp>100ed	your opponent's expected damage over 100
-#Your opponent's rank
->steel	Mithril and up
->=steel1	Steel 1 and up
-<rune	below Rune
-=dragon	any Dragon
 #Mix them
-win W302 >100ed >=rune	wins on world 302 with over 100 expected damage against Rune and up
+win W302 >100ed	wins on world 302 with over 100 expected damage
 >50%op opp<30%op	you over 50% off-pray, your opponent under 30%
-The MMR change on each fight now shows two decimals, as above your head.

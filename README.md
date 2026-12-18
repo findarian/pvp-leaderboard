@@ -1,16 +1,9 @@
 # PvP Leaderboard
 
-Website:
-https://pvp-leaderboard.com/
+Tracks your PvP fights on your own client: off-pray hits, expected damage, damage, magic luck, offensive prayer, HP
+healed, hits on robes, KO chances, ghost barrages and special attacks, in a movable Performance Box and a fight history
+in the side panel. The settings are under Performance Box and Performance custom view.
 
-How the ratings work:
-This is a trueskill based system. You gain more rating if you beat someone higher rated, and gain less rating if you beat someone lower rated.
-
-Discord: 
-https://discord.gg/ZuWzyzbtTW
-Please submit bugs or ask additional questions in here
-
-IP Warning:
-This plugin requires an IP in order to submit who won/lost to the live leaderboard. Any information that traverses the internet requires an IP, just like visiting a website does.
+The plugin makes no network requests: your fights are kept in RuneLite's settings on your computer.
 
 Made by -> Toyco / Ryan McCusker
