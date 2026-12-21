@@ -25,6 +25,16 @@ public class FightLog {
         final String[] mine;
         final String[] theirs;
         volatile String self = "", style = "", rank = "", oppRank = "", change = "", marks = "";
+
+        /** The damage the player dealt ({@code dealt}) or took, as tracked; -1 when not known. */
+        public int damage(boolean dealt) {
+            try {
+                return Integer.parseInt((dealt ? mine : theirs)[2]);
+            }
+            catch (RuntimeException e) {
+                return -1;
+            }
+        }
     }
 
     /** A fight tracked here: kept in the logged-in character's series; after logout, the last one's. */

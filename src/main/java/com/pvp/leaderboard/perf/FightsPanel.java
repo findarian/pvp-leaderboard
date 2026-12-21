@@ -31,18 +31,18 @@ public class FightsPanel extends JPanel {
     /** The settings key holding whether the filter controls are shown; absent means hidden. */
     private static final String GROUP = FightMonitor.CONFIG_GROUP, FILTERS = "perfFilters";
     static final String[] LABELS = {"Off-pray", "Expected damage", "Damage", "Magic luck", "Offensive prayer",
-        "HP healed", "Hits on robes", "KO chances", "Ghost barrages", "Special Attacks"};
-    /** The order the ten rows are drawn in. */
-    static final int[] ORDER = {0, 1, 2, 3, 4, 5, 6, 9, 8, 7};
-    static final String[] SHORT = {"OP", "eD", "D", "M", "P", "HP", "rH", "KO", "GB", "SA"};
-    /** Each row's description on hover, the ten rows in order. */
+        "HP healed", "Hits on robes", "KO chances", "Ghost barrages", "Special Attacks", "Damage over time"};
+    /** The order the eleven rows are drawn in. */
+    static final int[] ORDER = {0, 1, 2, 10, 3, 4, 5, 6, 9, 8, 7};
+    static final String[] SHORT = {"OP", "eD", "D", "M", "P", "HP", "rH", "KO", "GB", "SA", "DoT"};
+    /** Each row's description on hover, the eleven rows in order. */
     static final String[] TIPS = SearchHelp.lines("row-tips.txt");
     /** Whether the player is in combat with a player: no row description shows then. */
     private static volatile BooleanSupplier combat = () -> false;
     /** Per row: 1 when the higher value is better (Ghost barrages by their expected-damage part), -1 when the lower is,
      *  0 when the row is not compared by one number (Off-pray and Offensive prayer, and Special Attacks, have their own
      *  rules, {@link #offPray} and {@link #specialsTones}; HP healed is not compared). */
-    private static final int[] BETTER = {0, 1, 1, 1, 0, 0, -1, 1, 1, 0};
+    private static final int[] BETTER = {0, 1, 1, 1, 0, 0, -1, 1, 1, 0, 1};
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("MMM d HH:mm", Locale.ROOT);
     /** The width a card's lines fit in: the side panel's 225 px less its padding and the card's. */
     static final int WIDTH = 190;
@@ -552,7 +552,7 @@ public class FightsPanel extends JPanel {
     }
 
     /** The Overall stats box from the running totals: its heading, the name played as and "Opponents" once, the wins,
-     *  losses and ties, then the ten rows as on a card, in the card's colours. Drawn only while its
+     *  losses and ties, then the eleven rows as on a card, in the card's colours. Drawn only while its
      *  view shows; otherwise marked to be drawn when it next shows. */
     private void box() {
         boxStale = !boxShown;
@@ -762,7 +762,7 @@ public class FightsPanel extends JPanel {
     }
 
     /** One fight: its date, world (when known) and result ("No kill" for a partial fight) on the top line, the style
-     *  above both names (yours left, theirs right; a name not known is left blank), then the ten rows. */
+     *  above both names (yours left, theirs right; a name not known is left blank), then the eleven rows. */
     static JComponent card(String result, String date, String world, String style, String myName, String theirName,
         String[] mine, String[] theirs) {
         JPanel c = column();
@@ -1045,13 +1045,13 @@ public class FightsPanel extends JPanel {
         return v[1] > 0 ? (int) round(v[0] * 100.0 / v[1]) : 0;
     }
 
-    /** Row {@code i}'s value as compared: expected damage and damage as numbers, magic hits as the luck % shown,
+    /** Row {@code i}'s value as compared: expected damage, damage and damage over time as numbers, magic hits as the luck % shown,
      *  hits on robes as a share, KO chances as their total %, ghost barrages as their expected-damage part; NaN when it
      *  cannot be read. */
     static double score(int i, String raw) {
         String[] p = raw == null ? new String[0] : raw.split("/");
         try {
-            if ((i == 1 || i == 2) && p.length == 1) return Double.parseDouble(p[0]);
+            if ((i == 1 || i == 2 || i == 10) && p.length == 1) return Double.parseDouble(p[0]);
             if (i == 3 && p.length == 3 && Double.parseDouble(p[2]) > 0)
                 return round(Integer.parseInt(p[0]) / Double.parseDouble(p[2]) * 100);
             if (i == 6 && p.length == 2 && Double.parseDouble(p[1]) > 0)

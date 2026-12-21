@@ -3,22 +3,24 @@ package com.pvp.leaderboard.perf;
 import java.awt.*;
 
 /** The Performance tab's and the performance box's look: the better and the worse side's colours, Off-pray's mixed
- *  state and the ghost barrage part, in the default palette or Colorblind Mode's; the card, the in-game box's fill and
- *  the row lines; and the Performance tab's view choices read from the settings (Custom View, its rows, Row names
+ *  state and the ghost barrage part, in the default palette or Colorblind Mode's; the card, the in-game box's fill, its
+ *  row lines and row names; and the Performance tab's view choices read from the settings (Custom View, its rows, Row names
  *  Shortened or Off). */
 final class PerfLook {
-    static final Color CARD = new Color(0x1b1b1b), LINE = new Color(0x454545), BOX_LINE = new Color(255, 255, 255, 56);
+    static final Color CARD = new Color(0x1b1b1b), LINE = new Color(0x454545), BOX_LINE = new Color(255, 255, 255, 56),
+        ROW_NAME = new Color(255, 255, 255, 85);
     private static final Color[] BETTER = {new Color(0x00ff00), new Color(0x56b4e9)};
     private static final Color[] WORSE = {new Color(0xff0000), new Color(0xe69f00)};
     private static final Color[] MIXED = {new Color(0xffff00), Color.WHITE};
     private static final Color[] GHOST = {new Color(0xc080ff), Color.WHITE};
     private static final Color[] TIE = {new Color(0xffff00), new Color(0xf0e442)};
-    /** Custom View's rows in its settings' order: style, names, wins/losses/ties, the ten stats. */
+    /** Custom View's rows in its settings' order: style, names, wins/losses/ties, the eleven stats (Damage over time
+     *  after Damage). */
     static final String[] ROW_KEYS = {"perfCvRanks", "perfCvNames", "perfCvRecord", "perfCvOffPray",
-        "perfCvExpectedDamage", "perfCvDamage", "perfCvMagicLuck", "perfCvOffensivePrayer", "perfCvHpHealed",
-        "perfCvRobeHits", "perfCvKoChances", "perfCvGhostBarrages", "perfCvSpecialAttacks"};
-    static final boolean[] ROW_DEFAULTS = {false, false, false, true, true, true, false, false, false, false, true, false,
-        true};
+        "perfCvExpectedDamage", "perfCvDamage", "perfCvDamageOverTime", "perfCvMagicLuck", "perfCvOffensivePrayer",
+        "perfCvHpHealed", "perfCvRobeHits", "perfCvKoChances", "perfCvGhostBarrages", "perfCvSpecialAttacks"};
+    static final boolean[] ROW_DEFAULTS = {false, false, false, true, true, true, false, false, false, false, false, true,
+        false, true};
     static final int RANKS = 0, NAMES = 1, RECORD = 2;
 
     static volatile boolean colorblind, custom, shortNames, noNames;
@@ -64,9 +66,14 @@ final class PerfLook {
         return !custom || rows[r];
     }
 
-    /** Stat row {@code i} (0-9) is shown. */
+    /** Stat row {@code i} (0-10) is shown. */
     static boolean stat(int i) {
-        return shows(3 + i);
+        return shows(row(i));
+    }
+
+    /** Stat {@code i}'s place in {@link #ROW_KEYS}. */
+    static int row(int i) {
+        return i == 10 ? 6 : i < 3 ? 3 + i : 4 + i;
     }
 
     /** {@code c} as an HTML colour. */

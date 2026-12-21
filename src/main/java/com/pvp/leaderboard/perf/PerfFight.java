@@ -65,6 +65,9 @@ final class PerfFight {
         ItemID.BLESSED_SARADOMIN_SWORD_DEGRADED, ItemID.ECLIPSE_ATLATL, ItemID.BR_ECLIPSE_ATLATL);
     /** An ancient godsword special's delayed hit: the ticks after the special's own hitsplat, the most it deals. */
     private static final int SACRIFICE_TICKS = 8, SACRIFICE_MAX = 25;
+    /** A Morrigan's javelin special: the ticks its hit can take, then its bleed each tick after; Last Man Standing's
+     *  fog: the ticks between its hits, the most one deals. */
+    private static final int JAVELIN_WAIT = 5, BLEED = 10, FOG_TICKS = 2, FOG_MAX = 10;
 
     final String opponent;
     final int world;
@@ -84,8 +87,11 @@ final class PerfFight {
     private final List<Pending> pending = new ArrayList<>();
     /** The local player's attacks of the last few ticks, for the special energy. */
     private final List<Pending> owns = new ArrayList<>();
-    /** The ticks the delayed hits of the local player's landed ancient godsword specials are due on. */
-    private final List<Integer> sacrifices = new ArrayList<>();
+    /** The ticks the delayed hits of the local player's landed ancient godsword specials are due on, and the
+     *  opponent's on the local player. */
+    private final List<Integer> sacrifices = new ArrayList<>(), theirSacrifices = new ArrayList<>();
+    /** Fog on the local player: the tick its next hit is due on (-1 for none), and its last hit. */
+    private int fogDue = -1, fogLast;
     private int prevHp, ghostTick = -1;
     /** The opponent's hitpoints from the last health bar read with a hitsplat on an earlier tick; -1 before any. */
     private int barHp = -1;
@@ -361,6 +367,20 @@ final class PerfFight {
         return ours;
     }
 
+    /** A Morrigan's javelin special by the local player ({@code ours}) or the opponent at {@code tick}: its hit and
+     *  its bleed are looked for. */
+    void javelin(boolean ours, int tick) {
+        Side s = ours ? me : them;
+        s.javAt = tick;
+        s.javLast = -1;
+        s.javLeft = 0;
+    }
+
+    /** The local player's javelin special waits for its hit or bleeds. */
+    boolean bleeding() {
+        return me.javAt >= 0;
+    }
+
     /** Matches the hitsplats of tick {@code now - 1} (on the opponent, and on the local player when this is the only
      *  fight and {@code startHp}, the local player's hitpoints at that tick's start, is known; {@code heal}: what the
      *  local player healed on it, -1 when it ended the fight or is unknown) to the attacks waiting for them, adds each
@@ -369,8 +389,11 @@ final class PerfFight {
     boolean settle(int now, List<Splat> splats, boolean solo, int startHp, int heal, boolean veng) {
         int tick = now - 1, bar = -1;
         solo &= startHp >= 0;
-        List<Splat> incoming = new ArrayList<>(splats), hits = new ArrayList<>(), left = new ArrayList<>();
+        due(splats, tick);
+        List<Splat> incoming = new ArrayList<>(), hits = new ArrayList<>(), left = new ArrayList<>();
         for (Splat s : splats) {
+            if (s.foreign) continue;
+            incoming.add(s);
             boolean theirs = !s.onMe(opponent);
             if (solo || theirs) hits.add(s);
             if (theirs && s.ratio >= 0 && s.scale > 0) bar = PerfCalc.hpBefore(s.ratio, s.scale, 99, 0, over);
@@ -390,10 +413,95 @@ final class PerfFight {
         }
         for (var g : groups.values()) chances(g);
         left.addAll(hits);
+        leftovers(left, incoming, tick, veng);
         boolean fired = solo && rebounds(left, incoming, landed, tick, PerfCalc.landHp(startHp, heal, taken), heal, veng,
             bar >= 0 ? bar : barHp);
         if (bar >= 0) barHp = bar;
         return fired;
+    }
+
+    /** Names this tick's hitsplats for Damage over time before any attack takes them: either side's javelin bleed; the
+     *  hitsplats on the opponent not the local player's own, the local player's in Last Man Standing (Damage too); the
+     *  delayed hit of the opponent's ancient godsword special; the fog due on the local player, the hit of 1 to
+     *  {@link #FOG_MAX} closest to its last one. */
+    private void due(List<Splat> splats, int tick) {
+        theirSacrifices.removeIf(t -> t < tick);
+        for (Side s : new Side[]{me, them}) {
+            if (s.javAt >= 0 && (s.javLast < 0 ? tick - s.javAt > JAVELIN_WAIT : tick > s.javLast + 1)) {
+                s.javAt = -1;
+            }
+        }
+        if (fogDue >= 0 && fogDue < tick) fogDue = -1;
+        Splat fog = null;
+        for (Splat s : splats) {
+            boolean onMe = s.onMe(opponent);
+            Side by = onMe ? them : me;
+            if (bleeds(by, s, tick)) name(by, s);
+            else if (s.foreign) {
+                if (lms) name(me, s);
+            }
+            else if (onMe && s.amount >= 1 && s.amount <= SACRIFICE_MAX && theirSacrifices.remove(Integer.valueOf(tick)))
+                name(them, s);
+            else if (onMe && fogDue == tick && s.amount >= 1 && s.amount <= FOG_MAX
+                && (fog == null || abs(s.amount - fogLast) < abs(fog.amount - fogLast))) fog = s;
+            if (s.foreign && s.named) {
+                me.dealt += s.amount;
+                lastTick = max(lastTick, tick);
+            }
+        }
+        if (fogDue != tick) return;
+        if (fog == null) fogDue = -1;
+        else {
+            name(them, fog);
+            fogLast = fog.amount;
+            fogDue = tick + FOG_TICKS;
+        }
+    }
+
+    /** Whether {@code s} is the bleed of {@code by}'s javelin special on its target: one hit on each tick after the
+     *  special's hit, each {@link #BLEED}, the last what is left of 75% of that hit (rounded either way). */
+    private boolean bleeds(Side by, Splat s, int tick) {
+        if (s.named || by.javAt < 0 || by.javLast < 0 || tick != by.javLast + 1) return false;
+        int a = s.amount;
+        if (by.javLeft >= 4 * BLEED ? a != BLEED : a < 1 || abs(4 * a - by.javLeft) >= 4) return false;
+        by.javLast = tick;
+        by.javLeft -= 4 * a;
+        if (by.javLeft <= 3) {
+            by.javAt = -1;
+        }
+        return true;
+    }
+
+    /** Names this tick's hitsplats no attack took ({@code left}): a rebound (vengeance, recoil, the damned recoil) in
+     *  its holder's Damage over time; the hit a javelin special waits for; on the local player in Last Man Standing,
+     *  while no fog is due, a hit of 1 to {@link #FOG_MAX} that is no rebound: the first fog hit, the next due
+     *  {@link #FOG_TICKS} ticks later. */
+    private void leftovers(List<Splat> left, List<Splat> all, int tick, boolean veng) {
+        int[] foeGear = worn(foe);
+        for (Splat s : left) {
+            if (s.named) continue;
+            boolean mine = s.onMe(opponent);
+            Side by = mine ? them : me;
+            int k = kind(s, all, mine ? oppVeng : veng, PerfCalc.recoils(mine ? foeGear : myGear));
+            if (k > 0 && s.amount > 0) name(by, s);
+            else if (by.javAt >= 0 && by.javLast < 0 && tick > by.javAt) {
+                by.javLast = tick;
+                by.javLeft = 3 * s.amount;
+                s.named = true;
+                if (s.amount == 0) by.javAt = -1;
+            }
+            else if (mine && lms && fogDue < 0 && s.amount >= 1 && s.amount <= FOG_MAX) {
+                name(them, s);
+                fogLast = s.amount;
+                fogDue = tick + FOG_TICKS;
+            }
+        }
+    }
+
+    /** {@code s} in {@code by}'s Damage over time. */
+    private void name(Side by, Splat s) {
+        by.dot += s.amount;
+        s.named = true;
     }
 
     /** Vengeance and recoil splats beyond the hits the waiting attacks can make, moved to {@code left}: each matches 75%
@@ -548,6 +656,7 @@ final class PerfFight {
                         e.koAlt = own && healOrder == 0 && mine > 0 ? before + h - mine : -1;
                     }
                     e.landed(n, dmg, tick, before, e.matched == 0 ? before : null);
+                    if (e.anim == Anim.MELEE_ANCIENT_GODSWORD_SPEC && dmg > 0) theirSacrifices.add(tick + SACRIFICE_TICKS);
                 }
                 Side side = ours ? me : them;
                 if (e.ended && side.ended < 0) side.ended = tick;
@@ -628,21 +737,25 @@ final class PerfFight {
         return v;
     }
 
-    /** One side's ten values as stored: off-pray, expected damage, damage dealt, magic hits, offensive prayer,
-     *  hitpoints healed, hits on robes, KO chances, ghost barrages, special attacks; "-" for what the client cannot see
-     *  of the opponent. */
+    /** One side's eleven values as stored: off-pray, expected damage, damage dealt, magic hits, offensive prayer,
+     *  hitpoints healed, hits on robes, KO chances, ghost barrages, special attacks, damage over time; "-" for what the
+     *  client cannot see of the opponent. */
     String[] stats(boolean mine) {
         Side s = mine ? me : them, o = mine ? them : me;
         return new String[]{s.offPray + "/" + s.attacks, String.valueOf(round(s.expected)), String.valueOf(s.dealt),
             s.magicHits + "/" + s.magicAttacks + "/" + String.format(Locale.ROOT, "%.1f", s.magicExpected),
             mine ? s.prayed + "/" + s.attacks : "-", mine ? String.valueOf(s.healed) : "-",
             s.robeHits + "/" + (o.attacks - o.magicAttacks), PerfCalc.koShown(s.kos, s.survive),
-            mine ? s.ghosts + "/" + round(s.ghostExpected) : "-", s.sa.text(true)};
+            mine ? s.ghosts + "/" + round(s.ghostExpected) : "-", s.sa.text(true), String.valueOf(s.dot)};
     }
 
     /** One side's totals. */
     static final class Side {
-        int attacks, offPray, prayed, magicAttacks, magicHits, healed, robeHits, ghosts, dealt, kos;
+        /** {@code dot}: the part of {@code dealt} no attack dealt directly. */
+        int attacks, offPray, prayed, magicAttacks, magicHits, healed, robeHits, ghosts, dealt, kos, dot;
+        /** This side's javelin special: its tick (-1 for none), then the tick of its hit or last bleed (-1 before), and
+         *  four times the bleed still to come. */
+        private int javAt = -1, javLast = -1, javLeft;
         /** The tick a hit of this side ended the other player; -1 before. */
         int ended = -1;
         double expected, magicExpected, ghostExpected, survive = 1;
@@ -701,6 +814,9 @@ final class PerfFight {
         int ratio = -1, scale = -1;
         PerfFight to;
         boolean guess;
+        /** {@code foreign}: on the opponent, not the local player's own; it takes no attack. {@code named}: taken by a
+         *  Damage over time rule or as a javelin special's hit. */
+        boolean foreign, named;
 
         boolean onMe(String opponent) {
             return !opponent.equals(actor.getName());

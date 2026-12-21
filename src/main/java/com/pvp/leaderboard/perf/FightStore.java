@@ -250,8 +250,8 @@ public class FightStore {
         if (l != null) l.accept(f);
     }
 
-    /** A fight as one line, version 1: end|name played as|opponent|result|world|style|rank|opponent's rank|change|ten
-     *  values (nine before special attacks)|the opponent's ten (or nine)|marks. */
+    /** A fight as one line, version 1: end|name played as|opponent|result|world|style|rank|opponent's rank|change|eleven
+     *  values (nine before special attacks, ten before damage over time)|the opponent's eleven (or ten, or nine)|marks. */
     static String line(FightLog.Fight f) {
         return String.join("|", "1", String.valueOf(f.endSec), clean(f.self), clean(f.opponent), clean(f.result),
             String.valueOf(f.world), clean(f.style), clean(f.rank), clean(f.oppRank), clean(f.change),
@@ -262,8 +262,8 @@ public class FightStore {
     static FightLog.Fight parse(String line) {
         String[] p = line.split("\\|", -1);
         String[] mine = p.length == 13 ? p[10].split(",", -1) : null, theirs = mine == null ? null : p[11].split(",", -1);
-        if (mine == null || !"1".equals(p[0]) || mine.length < 9 || mine.length > 10 || theirs.length < 9
-            || theirs.length > 10) return null;
+        if (mine == null || !"1".equals(p[0]) || mine.length < 9 || mine.length > 11 || theirs.length < 9
+            || theirs.length > 11) return null;
         try {
             var f = new FightLog.Fight(Long.parseLong(p[1]), p[3], p[4], Integer.parseInt(p[5]), mine, theirs);
             f.self = p[2];

@@ -14,7 +14,7 @@ W302	only fights on world 302
 W302 W330	either world
 #Your stats
 Put >, <, >=, <= or = before a number and a short name:
-op Off-pray, ed Expected damage, d Damage, m Magic luck, p Offensive prayer, hp HP healed, rh Hits on robes, ko KO chances, gb Ghost barrages, sa Special Attacks
+op Off-pray, ed Expected damage, d Damage, dot Damage over time, m Magic luck, p Offensive prayer, hp HP healed, rh Hits on robes, ko KO chances, gb Ghost barrages, sa Special Attacks
 >100ed	expected damage over 100
 <50d	damage under 50
 >=3ko	3 or more KO chances

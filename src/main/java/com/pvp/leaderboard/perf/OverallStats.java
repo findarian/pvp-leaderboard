@@ -3,7 +3,7 @@ package com.pvp.leaderboard.perf;
 import java.util.*;
 import static java.lang.Math.*;
 
-/** The Overall stats box's numbers, as running totals: the fights, wins, losses and ties, then each side's ten stats. Off-pray, Offensive prayer and Hits on robes are their summed parts with that percentage
+/** The Overall stats box's numbers, as running totals: the fights, wins, losses and ties, then each side's eleven stats. Off-pray, Offensive prayer and Hits on robes are their summed parts with that percentage
  *  ("312/410 (76%)"); Magic luck
  *  the summed hits over the summed attempts with the luck, as the card shows it; Special Attacks each part summed, as
  *  the card shows one fight; the rest are per-fight averages, HP healed whole, KO chances over the fights where either
@@ -11,12 +11,12 @@ import static java.lang.Math.*;
 final class OverallStats {
     /** Each stat's number of parts: an amount 1, "a/b" or a count with its total 2, magic hits "h/a/e" 3, special
      *  attacks "off/total/lost/robes" 4. */
-    private static final int[] PARTS = {2, 1, 1, 3, 2, 1, 2, 2, 2, 4};
+    private static final int[] PARTS = {2, 1, 1, 3, 2, 1, 2, 2, 2, 4, 1};
     private static final List<Integer> RATIOS = List.of(0, 4, 6);
 
     int fights, wins, losses, ties;
     /** Per side and stat: the sums of the first, second and last parts, the fights counted, and the third part's. */
-    private final double[][][] sum = new double[2][10][5];
+    private final double[][][] sum = new double[2][PARTS.length][5];
 
     static OverallStats of(List<FightLog.Fight> fights) {
         var s = new OverallStats();
@@ -78,6 +78,7 @@ final class OverallStats {
         if (!"-".equals(s[0])) out[0] = round(sum[side][0][0]) + "/" + round(sum[side][0][2]);
         out[1] = s[1];
         out[2] = s[2];
+        out[10] = s[10];
         if (!"-".equals(s[3])) out[3] = magic(sum[side][3]);
         if (!"-".equals(s[6])) out[6] = round(100 * sum[side][6][0] / sum[side][6][2]) + "/100";
         if (!"-".equals(s[7])) out[7] = s[7].replace(" (", "/").replace("%)", "");

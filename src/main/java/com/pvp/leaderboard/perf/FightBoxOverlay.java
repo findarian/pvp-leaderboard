@@ -17,14 +17,14 @@ import net.runelite.client.ui.overlay.components.TextComponent;
 import static java.lang.Math.*;
 
 /** Each live fight in a box of its own below the kill streak box, on the cards' very dark grey at Background opacity,
- *  above the game's interfaces: both names (You and Opponent with Hide usernames), then the chosen rows with the values
- *  and colours of the fight's card, a thin line above each while Row lines is on; by the box's own Row names, a row's full name where it fits
+ *  above the game's interfaces: both names while Names is on (You and Opponent with Hide usernames), then the chosen rows with the values
+ *  and colours of the fight's card, a thin line above each but the box's first while Row lines is on; by the box's own Row names, a row's full name where it fits
  *  the box, else (or with Shortened or Box size Compact) its short one, and none with Off. Text size: RuneScape Small,
  *  RuneScape or RuneScape Small at twice its size; Compact: a 1 px frame, no gap between rows, 2 px beside a name. */
 @Singleton
 public class FightBoxOverlay extends OverlayPanel {
     static final int MAX = 10, WIDTH = 183, BORDER = 2, GAP = 3;
-    /** The widest a row is at Medium and at Large, as {@link #WIDTH} is at Small. */
+    /** The widest a stat row is at Medium and at Large, as {@link #WIDTH} is at Small; shown names widen the box past it. */
     static final int MEDIUM_WIDTH = 244, LARGE_WIDTH = 300;
     private static final Font LARGE = FontManager.getRunescapeSmallFont().deriveFont(32f);
     private static final Rectangle FRAME = new Rectangle(BORDER, BORDER, BORDER, BORDER), THIN = new Rectangle(1, 1, 1, 1);
@@ -83,8 +83,8 @@ public class FightBoxOverlay extends OverlayPanel {
             boolean[] on = {config.fightBoxOffPray(), config.fightBoxExpectedDamage(), config.fightBoxDamage(),
                 config.fightBoxMagicLuck(), config.fightBoxOffensivePrayer(), config.fightBoxHpHealed(),
                 config.fightBoxRobeHits(), config.fightBoxKoChances(), config.fightBoxGhostBarrages(),
-                config.fightBoxSpecialAttacks()};
-            boolean hide = config.fightBoxHideUsernames(), lines = config.fightBoxRowLines();
+                config.fightBoxSpecialAttacks(), config.fightBoxDamageOverTime()};
+            boolean hide = config.fightBoxHideUsernames(), lines = config.fightBoxRowLines(), nameRow = config.fightBoxNames();
             String you = hide ? "You" : self;
             var size = config.fightBoxTextSize();
             boolean large = size == PvPLeaderboardConfig.TextSize.LARGE, medium = size == PvPLeaderboardConfig.TextSize.MEDIUM;
@@ -92,16 +92,16 @@ public class FightBoxOverlay extends OverlayPanel {
             int gap = compact ? 2 : GAP;
             g.setFont(font(size));
             var fm = g.getFontMetrics();
-            int w = 0;
+            int w = 0, n = 0;
             var names = config.fightBoxRowNames();
             boolean none = names == PvPLeaderboardConfig.RowNames.NONE, brief = compact || names == PvPLeaderboardConfig.RowNames.OFF;
             for (var f : fights) {
-                w = max(w, fm.stringWidth(you) + gap + fm.stringWidth(hide ? "Opponent" : f.opponent));
+                if (nameRow) n = max(n, fm.stringWidth(you) + gap + fm.stringWidth(hide ? "Opponent" : f.opponent));
                 for (int i = 0; i < on.length; i++) {
                     if (on[i]) w = max(w, wide(fm, sides(f, i), none ? "" : compact ? FightsPanel.SHORT[i] : FightsPanel.LABELS[i], gap));
                 }
             }
-            w = min(large ? LARGE_WIDTH : medium ? MEDIUM_WIDTH : WIDTH, w);
+            w = max(n, min(large ? LARGE_WIDTH : medium ? MEDIUM_WIDTH : WIDTH, w));
             for (int k = 0; k < fights.size(); k++) {
                 var f = fights.get(k);
                 var box = boxes[k];
@@ -109,13 +109,13 @@ public class FightBoxOverlay extends OverlayPanel {
                 box.setBackgroundColor(PerfLook.box(config.fightBoxOpacity()));
                 box.setBorder(compact ? THIN : FRAME);
                 box.setGap(compact ? FLUSH : SPACED);
-                box.getChildren().add(new Row(you, "", hide ? "Opponent" : f.opponent, new Color[2]).spaced(gap, compact));
+                if (nameRow) box.getChildren().add(new Row(you, "", hide ? "Opponent" : f.opponent, new Color[2]).spaced(gap, compact));
                 for (int i : FightsPanel.ORDER) {
                     if (!on[i]) continue;
                     Side[] s = sides(f, i);
                     String label = none ? "" : !brief && wide(fm, s, FightsPanel.LABELS[i], gap) <= w ? FightsPanel.LABELS[i]
                         : FightsPanel.SHORT[i];
-                    box.getChildren().add(new Row(s[0], label, s[1], lines).spaced(gap, compact));
+                    box.getChildren().add(new Row(s[0], label, s[1], lines && !box.getChildren().isEmpty()).spaced(gap, compact));
                 }
                 panelComponent.getChildren().add(box);
             }
@@ -191,8 +191,8 @@ public class FightBoxOverlay extends OverlayPanel {
         }
     }
 
-    /** One line: a value at each edge in its colour, the label between them in white, centred or moved just enough to
-     *  clear a long value; a row too wide for one line puts its right value on a second line. */
+    /** One line: the label centred in faded white with no shadow, then a value at each edge in its colour, over it; a
+     *  stat row too wide for one line puts its right value on a second line. */
     static final class Row implements LayoutableRenderableEntity {
         final String[] text;
         final Color[] color;
@@ -203,22 +203,23 @@ public class FightBoxOverlay extends OverlayPanel {
         private final Rectangle bounds = new Rectangle();
         private Point at = new Point();
         private int width, gap = GAP;
-        /** The line on the row's own top pixel, for rows with no gap between them. */
-        private boolean flush;
+        /** The line on the row's own top pixel, for rows with no gap between them; the names row, always one line. */
+        private boolean flush, names;
 
-        /** The names row: no line above it. */
+        /** The names row: no line above it, always one line. */
         Row(String left, String mid, String right, Color[] tone) {
             this(new Side(new String[]{left}, new Color[]{white(tone[0])}), mid,
                 new Side(new String[]{right}, new Color[]{white(tone[1])}), false);
+            names = true;
         }
 
-        /** A stat row: a line above it when {@code line}, the label white. */
+        /** A stat row: a line above it when {@code line}, the label faded white. */
         Row(Side left, String mid, Side right, boolean line) {
             this.left = left;
             this.right = right;
             this.line = line;
             text = new String[]{left.text(), mid, right.text()};
-            color = new Color[]{left.colors[0], Color.WHITE, right.colors[0]};
+            color = new Color[]{left.colors[0], PerfLook.ROW_NAME, right.colors[0]};
         }
 
         /** {@code gap} px beside the label; the line on the row's own top pixel when {@code flush}. */
@@ -231,8 +232,8 @@ public class FightBoxOverlay extends OverlayPanel {
         public Dimension render(Graphics2D g) {
             var fm = g.getFontMetrics();
             int l = left.width(fm), m = fm.stringWidth(text[1]), r = right.width(fm), h = fm.getHeight();
-            boolean two = l + m + r + 2 * gap > width;
-            x[1] = max(l + gap, min((width - m) / 2, (two ? width : width - r - gap) - m));
+            boolean two = !names && l + m + r + 2 * gap > width;
+            x[1] = (width - m) / 2;
             x[2] = width - r;
             if (line) {
                 Color was = g.getColor();
@@ -241,12 +242,9 @@ public class FightBoxOverlay extends OverlayPanel {
                 g.drawLine(at.x, y, at.x + width - 1, y);
                 g.setColor(was);
             }
+            g.setColor(color[1]);
+            g.drawString(text[1], at.x + x[1], at.y + h);
             draw(g, fm, left, at.x, at.y + h);
-            var t = new TextComponent();
-            t.setText(text[1]);
-            t.setColor(color[1]);
-            t.setPosition(new Point(at.x + x[1], at.y + h));
-            t.render(g);
             draw(g, fm, right, at.x + x[2], at.y + (two ? 2 : 1) * h);
             bounds.setBounds(at.x, at.y, width, two ? 2 * h : h);
             return bounds.getSize();

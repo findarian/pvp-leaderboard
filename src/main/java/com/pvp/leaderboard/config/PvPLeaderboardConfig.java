@@ -67,12 +67,59 @@ public interface PvPLeaderboardConfig extends Config {
 		return false;
 	}
 
+	// ==================== Events ====================
+
+	@ConfigSection(
+		name = "Event settings",
+		description = "Settings for events, including Team From Scratch.",
+		position = 5,
+		closedByDefault = true
+	)
+	String tournamentGearSection = "tournamentGear";
+
+	/** The Events warning: RuneLite's box on each change of {@link #events}, and the Events tab's box. */
+	String EVENTS_WARNING = "Events connect to the PvP Leaderboard server. It does not save your IP address and keeps no logs.";
+
+	/** On after Yes on the Events warning; off connects nothing. */
+	@ConfigItem(
+		keyName = "events",
+		name = "Enable events",
+		description = "Connect to the PvP Leaderboard server for Events while logged in. It does not save your IP address and keeps no logs.",
+		warning = EVENTS_WARNING,
+		section = tournamentGearSection
+	)
+	default boolean events() {
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "showTfsGpBox",
+		name = "Team From Scratch gp box",
+		description = "Show the box with your gp and your team's gp in a Team From Scratch event",
+		section = tournamentGearSection,
+		position = 1
+	)
+	default boolean showTfsGpBox() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showTfsCountdown",
+		name = "Team From Scratch countdown",
+		description = "Show the time left in the event at the top right of the Team From Scratch gp box",
+		section = tournamentGearSection,
+		position = 2
+	)
+	default boolean showTfsCountdown() {
+		return true;
+	}
+
 	// ==================== Fight Box ====================
 
 	@ConfigSection(
 		name = "Performance Box",
 		description = "A movable box with each live fight's stats",
-		position = 5
+		position = 2
 	)
 	String fightBoxSection = "fightBox";
 
@@ -168,11 +215,22 @@ public interface PvPLeaderboardConfig extends Config {
 	}
 
 	@ConfigItem(
+		keyName = "fightBoxNames",
+		name = "Names",
+		description = "Show both players' names at the top of the box.",
+		section = fightBoxSection,
+		position = 8
+	)
+	default boolean fightBoxNames() {
+		return false;
+	}
+
+	@ConfigItem(
 		keyName = "fightBoxOffPray",
 		name = "Off-pray",
 		description = "Attacks your target was not praying against",
 		section = fightBoxSection,
-		position = 8
+		position = 9
 	)
 	default boolean fightBoxOffPray() {
 		return true;
@@ -183,7 +241,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Expected damage",
 		description = "Average damage of the attacks, from gear and prayers",
 		section = fightBoxSection,
-		position = 9
+		position = 10
 	)
 	default boolean fightBoxExpectedDamage() {
 		return true;
@@ -194,10 +252,21 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Damage",
 		description = "Damage dealt",
 		section = fightBoxSection,
-		position = 10
+		position = 11
 	)
 	default boolean fightBoxDamage() {
 		return true;
+	}
+
+	@ConfigItem(
+		keyName = "fightBoxDamageOverTime",
+		name = "Damage over time",
+		description = "The part of Damage no attack dealt directly",
+		section = fightBoxSection,
+		position = 12
+	)
+	default boolean fightBoxDamageOverTime() {
+		return false;
 	}
 
 	@ConfigItem(
@@ -205,7 +274,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Magic luck",
 		description = "Magic attacks that hit, against the expected number",
 		section = fightBoxSection,
-		position = 11
+		position = 13
 	)
 	default boolean fightBoxMagicLuck() {
 		return false;
@@ -216,7 +285,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Offensive prayer",
 		description = "Your attacks with the right offensive prayer on",
 		section = fightBoxSection,
-		position = 12
+		position = 14
 	)
 	default boolean fightBoxOffensivePrayer() {
 		return false;
@@ -227,7 +296,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "HP healed",
 		description = "Your hitpoints healed",
 		section = fightBoxSection,
-		position = 13
+		position = 15
 	)
 	default boolean fightBoxHpHealed() {
 		return false;
@@ -238,7 +307,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Hits on robes",
 		description = "Melee and ranged attacks taken while wearing robes",
 		section = fightBoxSection,
-		position = 14
+		position = 16
 	)
 	default boolean fightBoxRobeHits() {
 		return false;
@@ -249,7 +318,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "KO chances",
 		description = "Attacks that could have ended the fight, with the total chance",
 		section = fightBoxSection,
-		position = 15
+		position = 17
 	)
 	default boolean fightBoxKoChances() {
 		return true;
@@ -260,7 +329,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Ghost barrages",
 		description = "Your barrages cast without an animation",
 		section = fightBoxSection,
-		position = 16
+		position = 18
 	)
 	default boolean fightBoxGhostBarrages() {
 		return false;
@@ -271,7 +340,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Special Attacks",
 		description = "Special attacks off prayer, the damage lost to prayer and those on robes",
 		section = fightBoxSection,
-		position = 17
+		position = 19
 	)
 	default boolean fightBoxSpecialAttacks() {
 		return false;
@@ -358,11 +427,22 @@ public interface PvPLeaderboardConfig extends Config {
 	}
 
 	@ConfigItem(
+		keyName = "perfCvDamageOverTime",
+		name = "Damage over time",
+		description = "Show this row in Custom View",
+		section = perfCustomSection,
+		position = 7
+	)
+	default boolean perfCvDamageOverTime() {
+		return false;
+	}
+
+	@ConfigItem(
 		keyName = "perfCvMagicLuck",
 		name = "Magic luck",
 		description = "Show this row in Custom View",
 		section = perfCustomSection,
-		position = 7
+		position = 8
 	)
 	default boolean perfCvMagicLuck() {
 		return false;
@@ -373,7 +453,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Offensive prayer",
 		description = "Show this row in Custom View",
 		section = perfCustomSection,
-		position = 8
+		position = 9
 	)
 	default boolean perfCvOffensivePrayer() {
 		return false;
@@ -384,7 +464,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "HP healed",
 		description = "Show this row in Custom View",
 		section = perfCustomSection,
-		position = 9
+		position = 10
 	)
 	default boolean perfCvHpHealed() {
 		return false;
@@ -395,7 +475,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Hits on robes",
 		description = "Show this row in Custom View",
 		section = perfCustomSection,
-		position = 10
+		position = 11
 	)
 	default boolean perfCvRobeHits() {
 		return false;
@@ -406,7 +486,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "KO chances",
 		description = "Show this row in Custom View",
 		section = perfCustomSection,
-		position = 11
+		position = 12
 	)
 	default boolean perfCvKoChances() {
 		return true;
@@ -417,7 +497,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Ghost barrages",
 		description = "Show this row in Custom View",
 		section = perfCustomSection,
-		position = 12
+		position = 13
 	)
 	default boolean perfCvGhostBarrages() {
 		return false;
@@ -428,7 +508,7 @@ public interface PvPLeaderboardConfig extends Config {
 		name = "Special Attacks",
 		description = "Show this row in Custom View",
 		section = perfCustomSection,
-		position = 13
+		position = 14
 	)
 	default boolean perfCvSpecialAttacks() {
 		return true;

@@ -13,12 +13,12 @@ import static java.lang.Math.*;
 final class FightQuery {
     private static final String OP = "([<>]=?|=)\\s*", NUM = "(\\d*\\.?\\d+)", OPP = "(?:(?<!\\S)(opp)\\s*)?";
     private static final Pattern STAT = Pattern.compile("(?i)" + OPP + OP + "([+-]?)\\s*" + NUM + "\\s*(?:(/)\\s*" + NUM
-        + "|(%))?\\s*(op|ed|hp|rh|ko|gb|sa|d|m|p)(?:\\s*([1-4]))?(?!\\w)");
+        + "|(%))?\\s*(op|ed|hp|rh|ko|gb|sa|dot|d|m|p)(?:\\s*([1-4]))?(?!\\w)");
     private static final Pattern WORLD = Pattern.compile("(?i)(?<!\\S)w(\\d{1,4})(?!\\S)");
     private static final Pattern RESULT = Pattern.compile("(?i)(?<!\\S)(win|loss|double\\s*ko)(?!\\S)");
     private static final Pattern NAME = Pattern.compile("(?i)(?<!\\S)name\\s+(\\S.*)$");
     /** Each card row's numbers from the left, and the rows a % or a pair reads. */
-    private static final int[] SIZES = {3, 3, 2, 3, 2, 1, 2, 2, 2, 4};
+    private static final int[] SIZES = {3, 3, 2, 3, 2, 1, 2, 2, 2, 4, 1};
     private static final String PCT = "034679", PAIR = "0346789";
 
     /** The name part as {@link FightFilter#key}; null for none. */
@@ -115,7 +115,7 @@ final class FightQuery {
         String[] p = FightMerge.number(raw) ? raw.split("/", -1) : new String[0];
         double[] v = new double[SIZES[r]];
         Arrays.fill(v, Double.NaN);
-        int want = r == 3 ? 3 : r == 5 ? 1 : 2;
+        int want = r == 3 ? 3 : r == 5 || r == 10 ? 1 : 2;
         if (p.length != want) return v;
         for (int i = 0; i < want; i++) v[i] = FightsPanel.number(p[i]);
         if (r == 0) v[2] = share(v);

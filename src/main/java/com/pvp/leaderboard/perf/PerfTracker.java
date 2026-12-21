@@ -65,7 +65,7 @@ public class PerfTracker implements FightMonitor.PerfSink {
     /** Ticks after a fight's result in which an attack on or by its opponent opens no fight. */
     private static final int AFTER = 5;
     /** How long an ended fight stays in {@link #live}, in ms. */
-    private static final long SHOWN_MS = 3000;
+    private static final long SHOWN_MS = 6000;
     private static final Set<Integer> DAMAGE = new HashSet<>(asList(HitsplatID.DAMAGE_ME, HitsplatID.DAMAGE_ME_ORANGE,
         HitsplatID.DAMAGE_OTHER_ORANGE, HitsplatID.DAMAGE_OTHER, HitsplatID.DAMAGE_MAX_ME, HitsplatID.DAMAGE_MAX_ME_ORANGE,
         HitsplatID.POISON, HitsplatID.VENOM, HitsplatID.BURN));
@@ -82,7 +82,7 @@ public class PerfTracker implements FightMonitor.PerfSink {
     private final FightLog fightLog;
     private final Map<String, PerfFight> fights = new LinkedHashMap<>();
     private final Map<Integer, List<PerfFight.Splat>> splats = new HashMap<>();
-    /** The open fights and those ended in the last 3 s, oldest first; when each ended. */
+    /** The open fights and those ended in the last 6 s, oldest first; when each ended. */
     private final List<PerfFight> shown = new ArrayList<>();
     private final Map<PerfFight, Long> endedAt = new HashMap<>();
     LongSupplier clock = System::currentTimeMillis;
@@ -113,6 +113,10 @@ public class PerfTracker implements FightMonitor.PerfSink {
                 cast(a, me, client.getTickCount());
                 return;
             }
+            if (id == AnimationID.WEAPON_MORRIGANS_JAVELIN_SPECIAL01 && a instanceof Player && me != null) {
+                javelin((Player) a, a.getInteracting(), me, client.getTickCount());
+                return;
+            }
             Anim anim = a instanceof Player && me != null ? Anim.of(id) : null;
             Actor target = anim == null ? null : a.getInteracting();
             boolean ours = a == me;
@@ -141,6 +145,15 @@ public class PerfTracker implements FightMonitor.PerfSink {
         }
     }
 
+    /** A Morrigan's javelin special by the local player on an opponent, or by an opponent on the local player, in their
+     *  open fight. */
+    private synchronized void javelin(Player attacker, Actor target, Player me, int tick) {
+        boolean ours = attacker == me;
+        if (!(target instanceof Player) || !ours && target != me) return;
+        var f = fights.get((ours ? target : attacker).getName());
+        if (f != null) f.javelin(ours, tick);
+    }
+
     /** A vengeance cast at {@code tick}: the local player's is up and a V record in each open fight; an opponent's is
      *  up in its fight. */
     private synchronized void cast(Actor a, Player me, int tick) {
@@ -158,7 +171,9 @@ public class PerfTracker implements FightMonitor.PerfSink {
 
     /** A hitsplat on an opponent or on the local player: damage dealt, and a hit to match to an attack. On an opponent
      *  only the local player's own hitsplats and {@link #UNOWNED} damage count, and the delayed hit of the local
-     *  player's ancient godsword special ({@link PerfFight#sacrifice}), which matches no attack. */
+     *  player's ancient godsword special ({@link PerfFight#sacrifice}), which matches no attack; in Last Man Standing,
+     *  or while the local player's javelin special waits or bleeds, the others go to its tick's settling as matching no
+     *  attack. */
     public synchronized void onHit(HitsplatApplied e) {
         try {
             Actor a = e.getActor();
@@ -178,12 +193,20 @@ public class PerfTracker implements FightMonitor.PerfSink {
             if (!onMe && !UNOWNED.contains(type) && !FightMonitor.isOwnHitsplat(type, e.getHitsplat().isMine())) {
                 if (f.sacrifice(tick, amount)) {
                     f.me.dealt += amount;
+                    f.me.dot += amount;
                     f.lastTick = tick;
+                }
+                else if (amount > 0 && (f.lms || f.bleeding())) {
+                    var s = new PerfFight.Splat(a, amount);
+                    s.foreign = true;
+                    splats.computeIfAbsent(tick, k -> new ArrayList<>()).add(s);
                 }
                 return;
             }
             if (f != null) {
-                (onMe ? f.them : f.me).dealt += amount;
+                var side = onMe ? f.them : f.me;
+                side.dealt += amount;
+                if (UNOWNED.contains(type)) side.dot += amount;
                 f.lastTick = tick;
             }
             if (NOT_HITS.contains(type)) return;
@@ -340,8 +363,8 @@ public class PerfTracker implements FightMonitor.PerfSink {
         veng = false;
     }
 
-    /** The newest {@code max} fights to show, oldest first: the open ones and those ended in the last 3 s (until the
-     *  same opponent's next fight), each with its opponent, world and both sides' values. */
+    /** The newest {@code max} fights to show, oldest first: the open ones and those ended in the last 6 s (until the
+     *  next fight opens), each with its opponent, world and both sides' values. */
     public synchronized List<FightLog.Fight> live(int max) {
         prune();
         List<FightLog.Fight> out = new ArrayList<>();
@@ -374,7 +397,7 @@ public class PerfTracker implements FightMonitor.PerfSink {
                 this::stats);
             f.build = PerfFight.build(lms, client.getVarbitValue(VarbitID.BR_ACTIVE_BUILD_PLAYER), arena, def);
             fights.put(name, f);
-            shown.removeIf(x -> x.opponent.equals(name) && endedAt.remove(x) != null);
+            shown.removeIf(x -> endedAt.remove(x) != null);
             prune();
             shown.add(f);
             log.info("[Perf] fight start opponent={} world={} tick={}", name, world, tick);
@@ -382,7 +405,7 @@ public class PerfTracker implements FightMonitor.PerfSink {
         return f;
     }
 
-    /** Drops the fights that ended 3 s ago or more. */
+    /** Drops the fights that ended 6 s ago or more. */
     private void prune() {
         long now = clock.getAsLong();
         shown.removeIf(f -> {
@@ -394,7 +417,7 @@ public class PerfTracker implements FightMonitor.PerfSink {
     }
 
     /** Ends {@code f} for {@code reason}, logged with each side's attacks: kept with this computer's fights when it
-     *  had an attack, and shown 3 s more. */
+     *  had an attack, and shown 6 s more. */
     private void close(PerfFight f, String result, String style, String reason) {
         fights.remove(f.opponent);
         endedAt.put(f, clock.getAsLong());

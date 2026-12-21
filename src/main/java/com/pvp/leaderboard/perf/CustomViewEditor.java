@@ -52,7 +52,7 @@ final class CustomViewEditor extends JPanel {
         top.add(rows[0]);
         card.add(left(top));
         for (int k = 0; k < ticks.length; k++) {
-            int r = k > PerfLook.RECORD && k < PerfLook.ROW_KEYS.length ? 3 + FightsPanel.ORDER[k - 3] : k;
+            int r = k > PerfLook.RECORD && k < PerfLook.ROW_KEYS.length ? PerfLook.row(FightsPanel.ORDER[k - 3]) : k;
             card.add(row(r, k == PerfLook.RECORD ? record : rows[k < PerfLook.RECORD ? k + 1 : k]));
         }
         card.setName("perf-example");

@@ -1,11 +1,21 @@
 package com.pvp.leaderboard;
 
 import java.util.*;
+import net.runelite.client.RuneLiteProperties;
 
 /**
- * The worlds and map areas the fight tracking reads.
+ * The worlds and map areas the fight tracking reads, and the Events server.
  */
 public final class PvpConsts {
+    /** The Events server. */
+    public static final String SOCKET_URL = "wss://events.pvp-leaderboard.com";
+
+    /** The plugin's version, sent when it connects. */
+    public static final String VERSION = "3.1.0";
+
+    /** RuneLite's user agent. */
+    public static final String USER_AGENT = "RuneLite/" + RuneLiteProperties.getVersion();
+
     /** The PvP Arena worlds. */
     public static final Set<Integer> ARENA_WORLDS = Set.of(578, 558, 570);
 

@@ -106,7 +106,12 @@ public final class Ui {
 
     /** {@code l}'s text: {@code text} as {@code <html>} lines wrapped to the side panel's text width at its font. */
     public static void wrap(JLabel l, String... text) {
-        l.setText(wrapHtml(l.getFont(), TEXT_WIDTH, text));
+        wrap(l, TEXT_WIDTH, text);
+    }
+
+    /** {@code l}'s text: {@code text} as {@code <html>} lines wrapped to {@code widthPx} at its font. */
+    public static void wrap(JLabel l, int widthPx, String... text) {
+        l.setText(wrapHtml(l.getFont(), widthPx, text));
     }
 
     /** Plain text as {@code <html>} lines joined by {@code <br>}, each no wider than {@code widthPx} at {@code font},
