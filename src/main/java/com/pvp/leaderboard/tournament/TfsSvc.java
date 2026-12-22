@@ -31,6 +31,11 @@ public final class TfsSvc {
         void hold(Supplier<String[]> lines, String button, Runnable press);
     }
 
+    /** Sends a press's frame. */
+    interface Out {
+        void press(String cmd, JsonObject d);
+    }
+
     public static final String LABEL = "Team From Scratch", SOLO = "From Scratch";
     static final String OVER = "You are over limit, deposit items";
     /** The start of the over box's line. */
@@ -47,6 +52,9 @@ public final class TfsSvc {
     private final Map<String, JsonObject> teams = new ConcurrentHashMap<>(), found = new ConcurrentHashMap<>();
     /** The lobby teams and the board of each event seen. */
     private final Map<String, JsonArray> lobby = new ConcurrentHashMap<>(), boards = new ConcurrentHashMap<>();
+    /** The number of each board, and what asks for an event again. */
+    private final Map<String, Roster.Held> held = new ConcurrentHashMap<>();
+    Consumer<String> again = eid -> { };
     private final Map<String, Long> seqs = new HashMap<>();
     /** The events whose start was sent: that frame's seq, then 0 once taken or -1 once not. */
     private final Map<String, Long> begun = new ConcurrentHashMap<>();
@@ -75,10 +83,13 @@ public final class TfsSvc {
     public Consumer<Supplier<String[]>> notices = l -> {};
     public BooleanSupplier busy = () -> false;
     public Consumer<String> opener = t -> {};
-    /** Runs when a press cannot be sent. */
-    public Runnable unsent = () -> {};
+    Out out = this::send;
     public final List<Runnable> changed = new CopyOnWriteArrayList<>();
     public Hold hold = (l, b, p) -> { };
+    /** A gain for the +GP text: the teammate's name ({@code null} for the player's own) and its gp. */
+    public BiConsumer<String, Long> gains = (n, g) -> { };
+    /** The next team frame is the first since the socket was closed: no gain is read from it. */
+    private volatile boolean fresh;
     final Map<Integer, Long> prices = new ConcurrentHashMap<>();
     /** The event of the player's own records, and in it: their counted units, charged units and counted units banked,
      *  their gate drops by item and tile, the charged pick-ups of those, and what each use not yet sent took off. */
@@ -101,6 +112,7 @@ public final class TfsSvc {
             if (!"over".equals(optString(d, "code")) && !optString(d, "text").isEmpty()) notice(optString(d, "eid"), optString(d, "text"));
         });
         bus.register("tfs/board", d -> keep(boards, d));
+        bus.register("event/board", this::board);
         bus.register("scratch/teams", d -> keep(lobby, d));
         bus.register("scratch/found", d -> {
             found.put(optString(d, "eid"), d);
@@ -112,6 +124,7 @@ public final class TfsSvc {
         bus.register("prices", this::prices);
         bus.register("error", d -> {
             if ("prices/get".equals(optString(d, "cmd"))) priced = "";
+            if ("event/view".equals(optString(d, "cmd"))) for (var h : held.values()) h.refused();
         });
     }
 
@@ -126,9 +139,13 @@ public final class TfsSvc {
         pump();
     }
 
+    private void send(String cmd, JsonObject d) {
+        socket.send(cmd, d);
+    }
+
     /** Leaves event {@code eid}. */
     public void leave(String eid) {
-        socket.send("event/unregister", id(eid));
+        out.press("event/unregister", id(eid));
     }
 
     /** Votes to kick teammate {@code target} off the team, or takes the vote back. */
@@ -136,21 +153,21 @@ public final class TfsSvc {
         var d = id(eid);
         d.addProperty("target", target);
         d.addProperty("on", on);
-        if (!socket.send("tfs/vote", d)) unsent.run();
+        out.press("tfs/vote", d);
     }
 
     /** Joins lobby team {@code team} of {@code eid}. */
     public void join(String eid, int team) {
         var d = id(eid);
         d.addProperty("team", team);
-        if (!socket.send("scratch/join_team", d)) unsent.run();
+        out.press("scratch/join_team", d);
     }
 
     /** Looks for players of {@code eid} whose name starts with {@code q}. */
     public void search(String eid, String q) {
         var d = id(eid);
         d.addProperty("q", q);
-        if (!socket.send("scratch/search", d)) unsent.run();
+        out.press("scratch/search", d);
     }
 
     /** Queues {@code eid}'s start, its bundle held to a random point of the spread; the event's first one shows the zero
@@ -396,6 +413,7 @@ public final class TfsSvc {
     /** Each game tick: the side panel's opening once out of combat, the uses when due, the frame to send and the late
      *  ask. */
     public void tick() {
+        if (!socket.isOpen()) fresh = true;
         String t = open;
         if (t != null && !busy.getAsBoolean()) {
             open = null;
@@ -667,7 +685,8 @@ public final class TfsSvc {
 
     /** A bundle's ack: every queued frame of its event at or below its seq, and below its {@code conflict} when it names
      *  one, leaves the queue, a start among them is taken as its own outcome says, and the figures go on the held team
-     *  frame when the seq is above that frame's; with a {@code conflict}, the frames still queued go a pace later. */
+     *  frame when the seq is above that frame's; with a {@code conflict}, the frames still queued go a pace later. Its
+     *  gain goes to {@link #gains} as the player's own. */
     private synchronized void ack(JsonObject d) {
         String eid = optString(d, "eid");
         long seq = optLong(d, "seq", -1L), stop = optLong(d, "conflict", 0L);
@@ -690,6 +709,7 @@ public final class TfsSvc {
             f.addProperty("seq", upto);
             teams.put(eid, f);
         }
+        gain(null, optLong(d, "gain", 0L), optLong(d, "gp", 0L));
         if (stop > 0) {
             free = true;
             lastAt = now.getAsLong();
@@ -699,11 +719,12 @@ public final class TfsSvc {
     }
 
     /** The player's team frame: kept, its seq taken as the event's last, frames it counts already dropped, a start it
-     *  answers taken or not, its prices read; the first since the login of a started event says the team. */
+     *  answers taken or not, its prices read; the first since the login of a started event says the team, each later
+     *  one what the teammates gained since the one before. */
     private void team(JsonObject d) {
         String eid = optString(d, "eid");
         if (eid.isEmpty()) return;
-        teams.put(eid, d);
+        var was = teams.put(eid, d);
         long seq = optLong(d, "seq", 0L);
         synchronized (this) {
             seqs.merge(eid, seq, Math::max);
@@ -717,9 +738,29 @@ public final class TfsSvc {
         if (optInt(d, "team", 0) > 0 && !other(eid)) {
             if (told.add(eid) && started(eid) && !solo(eid)) notice(eid, "You're Team " + optInt(d, "team", 0));
             opening(eid);
+            if (!fresh) rises(was, d);
+            fresh = false;
         }
         pump();
         changed();
+    }
+
+    /** Each teammate's rise in the gp they looted, {@code lg}, from team frame {@code was} to {@code d}, as their gain. */
+    private void rises(JsonObject was, JsonObject d) {
+        for (var n : optArray(d, "members")) {
+            for (var o : optArray(was, "members")) {
+                JsonObject a = n.getAsJsonObject(), b = o.getAsJsonObject();
+                String who = optString(a, "name");
+                if (a.has("lg") && b.has("lg") && who.equals(optString(b, "name")) && !key(who).equals(key(name)))
+                    gain(who, optLong(a, "lg", 0L) - optLong(b, "lg", 0L), optLong(d, "gp", 0L));
+            }
+        }
+    }
+
+    /** {@code gp} gained by {@code who} ({@code null} for the player) to {@link #gains}, when it is more than a fifth of
+     *  the rest of the team's {@code total}. */
+    private void gain(String who, long gp, long total) {
+        if (gp > 0 && gp > (total - gp) / 5.0) gains.accept(who, gp);
     }
 
     /** The side panel opens at event {@code eid} on a tick out of combat, once per login. */
@@ -733,6 +774,36 @@ public final class TfsSvc {
         changed();
     }
 
+    private Roster.Held held(String eid) {
+        return held.computeIfAbsent(eid, e -> new Roster.Held());
+    }
+
+    /** A change of the board: each team it holds in place of its old one, from 0 all there are, the most gp first, then
+     *  the lower team. */
+    private void board(JsonObject d) {
+        String eid = optString(d, "eid");
+        int from = optInt(d, "from", 0), to = optInt(d, "v", 0);
+        var h = held(eid);
+        if (from == 0 ? h.whole(to) : h.change(from, to)) {
+            if (from == 0) boards.remove(eid);
+            var by = new HashMap<Integer, JsonObject>();
+            for (var teams : List.of(boards.getOrDefault(eid, new JsonArray()), optArray(d, "set")))
+                for (var t : teams) by.put(optInt(t.getAsJsonObject(), "team", 0), t.getAsJsonObject());
+            var all = new JsonArray();
+            by.values().stream().sorted(Comparator.comparingLong((JsonObject t) -> -optLong(t, "gp", 0L))
+                .thenComparing(t -> optInt(t, "team", 0))).forEach(all::add);
+            boards.put(eid, all);
+        }
+        if (h.ask()) again.accept(eid);
+        changed();
+    }
+
+    /** Drops what is held of event {@code eid}'s teams and board. */
+    void drop(String eid) {
+        for (var m : List.of(lobby, boards, held)) m.remove(eid);
+        changed();
+    }
+
     /** An event view: a From Scratch event's teams and board are kept, and the player's team frame is asked for when the
      *  last hello named the event, it runs, the player is in it and no frame is held. */
     private void view(JsonObject d) {
@@ -740,7 +811,8 @@ public final class TfsSvc {
         String eid = optString(c, "eid");
         if (!"scratch".equals(optString(c, "kind"))) return;
         if (d.has("teams")) lobby.put(eid, optArray(d, "teams"));
-        if (d.has("board")) boards.put(eid, optArray(d, "board"));
+        if (d.has("board") && held(eid).whole(optInt(d, "board_v", 0))) boards.put(eid, optArray(d, "board"));
+        if (held(eid).ask()) again.accept(eid);
         if (eid.equals(named) && team(eid) == null && optBool(d, "registered", false) && "running".equals(optString(c, "status"))) {
             named = "";
             socket.send("tfs/mine", id(eid));

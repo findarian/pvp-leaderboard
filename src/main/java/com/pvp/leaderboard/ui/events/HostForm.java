@@ -14,13 +14,14 @@ import javax.swing.text.DateFormatter;
 import javax.swing.text.DefaultFormatterFactory;
 import net.runelite.client.util.*;
 
-/** The Host form: the event type, then its settings (a tournament's kit in the kit view; From Scratch's Allow mid-event
- *  joins, ticked), Private event, the start in the PC's local time and max players. */
+/** The Host form: the event type, then its settings (a tournament's kit, one of the kit list's sets, edited in the kit
+ *  view; From Scratch's Allow mid-event joins, ticked), the start in the PC's local time, max players, Private event and
+ *  the host's channel. */
 class HostForm extends JPanel {
     private final TourneySvc svc;
     private final BiFunction<Integer, Integer, AsyncBufferedImage> icons;
     private final JComboBox<String> kind = new JComboBox<>(new String[]{"Tournament", "From Scratch"}),
-        format = new JComboBox<>(new String[]{"Swiss", "Knockout"}), rounds = new JComboBox<>(),
+        format = new JComboBox<>(new String[]{"Swiss", "Knockout"}), rounds = new JComboBox<>(), sets = new JComboBox<>(),
         check = new JComboBox<>(new String[]{"On", "Off"});
     private final JSpinner prize = spinner(0, 0, 100000, 1), team = spinner(1, 1, 8, 1),
         length = spinner(2, 1, 168, 1), max = spinner(512, 1, 512, 1), start = startField();
@@ -28,9 +29,10 @@ class HostForm extends JPanel {
         mid = Ui.font(new JCheckBox("Allow mid-event joins", true), Font.PLAIN, EventsPanel.LINE_PT);
     private final JPanel grid = new JPanel(new GridBagLayout()), col = Ui.column();
     private final JLabel status = EventsPanel.text("", Color.WHITE);
-    private final JButton kitButton = EventsPanel.button("Loading kit", this::openKit),
+    private final JButton edit = EventsPanel.button("Edit kit", this::openKit),
         create = EventsPanel.button("Create", this::create);
-    /** The kit to send, and the kit list's first kit; null until the list arrives. */
+    private final StreamRow channel;
+    /** The kit to send, and the set picked for it; null until the kit list arrives. */
     private KitDraft kit, base;
     private KitView view;
 
@@ -42,13 +44,17 @@ class HostForm extends JPanel {
         super(new BorderLayout());
         this.svc = svc;
         this.icons = icons;
+        channel = new StreamRow(svc, null);
         kind.setSelectedIndex(1);
         kind.addActionListener(e -> fields());
+        sets.addActionListener(e -> pick());
+        sets.setMaximumRowCount(12);
         format.addActionListener(e -> rounds());
         rounds();
         col.add(EventsPanel.header("Host an event"));
         col.add(Ui.left(grid));
         col.add(Ui.left(priv));
+        col.add(channel);
         col.add(EventsPanel.row(create, EventsPanel.button("Back", back)));
         col.add(status);
         add(col, BorderLayout.NORTH);
@@ -65,7 +71,8 @@ class HostForm extends JPanel {
             add("Rounds", rounds);
             add("Prize pool (M gp)", prize);
             put(EventsPanel.text("Winners: Auto, up to 10% of players", Color.WHITE));
-            above("Kit", kitButton);
+            above("Kit", sets);
+            put(edit);
             add("Kit check", check);
         }
         else {
@@ -133,22 +140,39 @@ class HostForm extends JPanel {
         grid.add(c, at);
     }
 
-    /** What the server sent changed: the status, the kit once the kit list arrives, and the kit view's arena items. */
+    /** What the server sent changed: the status, the kit list's first set once it arrives, and the kit view's arena
+     *  items. */
     void changed() {
         Ui.wrap(status, svc.status());
-        if (kit == null && !svc.kits().isEmpty()) {
-            base = KitDraft.of(svc.kits().get(0));
-            kit = base.copy();
-        }
-        kitChanged();
+        svc.askKits();
+        if (kit == null && !svc.kits().isEmpty()) take(svc.kits().get(0));
         if (view != null) view.changed();
     }
 
-    /** The Kit button's name; Kit check Off and fixed with no kit, On again once there is one; whether Create waits. */
+    /** The set picked in the Kit drop-down becomes the kit. */
+    private void pick() {
+        for (var s : svc.kits()) if (s.name.equals(sets.getSelectedItem())) take(s);
+    }
+
+    private void take(GearSet s) {
+        base = KitDraft.of(s);
+        kit = base.copy();
+        kitChanged();
+    }
+
+    /** The Kit drop-down's sets, then the kit when it is none of them, with the kit picked; Kit check Off and fixed with
+     *  no kit, On again once there is one; whether Create waits. */
     private void kitChanged() {
-        kitButton.setText(kit == null ? "Loading kit" : kit.label(base));
-        kitButton.setEnabled(kit != null);
+        String name = kit == null ? "Loading kit" : kit.label(base);
+        Set<String> names = new LinkedHashSet<>();
+        for (var s : svc.kits()) names.add(s.name);
+        names.add(name);
+        var m = new DefaultComboBoxModel<>(names.toArray(new String[0]));
+        m.setSelectedItem(name);
+        sets.setModel(m);
+        sets.setEnabled(kit != null);
         boolean none = kit != null && kit.empty();
+        edit.setEnabled(kit != null);
         if (none) check.setSelectedIndex(1);
         else if (!check.isEnabled()) check.setSelectedIndex(0);
         check.setEnabled(!none);
@@ -171,6 +195,7 @@ class HostForm extends JPanel {
     }
 
     private void create() {
+        if (!channel.keep()) return;
         var d = new JsonObject();
         boolean tournament = kind.getSelectedIndex() == 0;
         d.addProperty("kind", tournament ? "tournament" : "scratch");

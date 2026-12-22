@@ -41,6 +41,16 @@ public class MainPanel extends PluginPanel {
         return row;
     }
 
+    /** RuneLite opened the side panel on this plugin. */
+    public void onActivate() {
+        events.active(true);
+    }
+
+    /** The side panel closed, or opened on another plugin. */
+    public void onDeactivate() {
+        events.active(false);
+    }
+
     /** Shows Events ({@code events}) or Performance. */
     public void view(boolean events) {
         if (showing != null) remove(showing);

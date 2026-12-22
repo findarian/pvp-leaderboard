@@ -9,7 +9,7 @@ public final class SocketProtocol {
         "hello", "events/list", "events/code", "kits/get",
         "host/create", "host/mine", "host/cancel", "host/start_now", "host/end", "host/remove", "host/ban", "host/unban",
         "host/move", "host/decide", "host/paid",
-        "event/register", "event/unregister", "event/view",
+        "event/register", "event/unregister", "event/view", "event/unwatch", "event/stream",
         "tournament/result", "tournament/no_show", "tournament/here", "tournament/in_combat",
         "tournament/forfeit",
         "scratch/join_team", "scratch/search", "tfs/batch", "tfs/vote", "tfs/mine", "prices/get");

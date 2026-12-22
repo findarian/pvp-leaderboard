@@ -35,7 +35,7 @@ public class FightMonitor {
     private int pendingDeathTick = -1, localTick;
     private final Map<String, Integer> deadOpponents = new LinkedHashMap<>();
     private boolean localDied;
-    private String deathKiller, otherKiller;
+    private String deathKiller, otherKiller, deathStyle;
 
     /** Wall-clock timestamp (ms) of the most recent inbound damage
      *  hitsplat where the attacker is identifiable as another Player
@@ -70,6 +70,9 @@ public class FightMonitor {
      *  reading: a fresh plugin start has never seen a combat event
      *  and must not read as in-combat until one fires. */
     @Getter private volatile boolean inCombat;
+
+    /** Wall-clock ms of the last hit dealt or taken in a fight; 0 before the first. */
+    @Getter private volatile long lastHitMs;
 
     // --- LMS: a fight in an arena is kept open longer ---
 
@@ -129,6 +132,11 @@ public class FightMonitor {
 
         /** The local player died, a player killed them, and no fight settled it. */
         default void died() {
+        }
+
+        /** {@link #died()}, in {@code style}. */
+        default void died(String style) {
+            died();
         }
 
         /** The local player's special energy (0-1000), read at each GameTick. */
@@ -395,6 +403,7 @@ public class FightMonitor {
                 if (fe != null) {
                     int currentTick = client.getTickCount();
                     fe.mark(false, insideBounty);
+                    lastHitMs = currentTimeMillis();
 
                     if (hitPlayer == localPlayer) {
                         // Damage received from opponent
@@ -434,6 +443,9 @@ public class FightMonitor {
                     localTick = eventTick;
                     deathKiller = killer(localPlayer, Collections.emptySet());
                     otherKiller = killer(localPlayer, deadOpponents.keySet());
+                    String book = getBookName(client.getVarbitValue(VarbitID.SPELLBOOK));
+                    deathStyle = styleOf(client.getWorld(), client.getVarbitValue(VarbitID.MULTIWAY_INDICATOR) == 1, book, book,
+                        insideBounty);
                     if (pendingDeathTick < 0) pendingDeathTick = eventTick;
                 }
             }
@@ -477,7 +489,7 @@ public class FightMonitor {
     private void resolvePendingDeaths() {
         boolean died = localDied;
         int lt = localTick;
-        String killer = deathKiller, other = otherKiller;
+        String killer = deathKiller, other = otherKiller, style = deathStyle;
         Map<String, Integer> opponents = new LinkedHashMap<>(deadOpponents);
         clearPendingDeaths();
 
@@ -496,7 +508,7 @@ public class FightMonitor {
             Integer kt = killer == null ? null : opponents.get(killer);
             String k = kt != null && kt < lt && !tied.contains(killer) ? other : killer;
             boolean lost = k != null && !tied.contains(k) && endFightFor(k, "loss");
-            if (!lost && tied.isEmpty() && killer != null) diedOf();
+            if (!lost && tied.isEmpty() && killer != null) diedOf(style);
             resetFight();
         }
     }
@@ -505,7 +517,7 @@ public class FightMonitor {
         pendingDeathTick = -1;
         deadOpponents.clear();
         localDied = false;
-        deathKiller = otherKiller = null;
+        deathKiller = otherKiller = deathStyle = null;
     }
 
     /** Hands the tracker the local player's special energy; a tracker fault never stops the tick. */
@@ -518,11 +530,11 @@ public class FightMonitor {
         }
     }
 
-    /** Tells the tracker the local player died and no fight settled it. */
-    private void diedOf() {
+    /** Tells the tracker the local player died in {@code style} and no fight settled it. */
+    private void diedOf(String style) {
         PerfSink sink = perfSink;
         try {
-            if (sink != null) sink.died();
+            if (sink != null) sink.died(style);
         }
         catch (RuntimeException e) {
         }
@@ -573,7 +585,13 @@ public class FightMonitor {
         return !othersActive && !beingHit;
     }
 
+    /** Inside the Clan Wars FFA portal, as of the last tick. */
+    @Getter private volatile boolean insideFfaPortal;
     private volatile boolean insideBounty;
+
+    static boolean isInFfa(WorldPoint wp) {
+        return wp != null && wp.getX() >= 3263 && wp.getX() <= 3391 && wp.getY() >= 4735 && wp.getY() <= 4864;
+    }
 
     static boolean isInBounty(WorldPoint wp) {
         return wp != null && PvpConsts.isBountyArea(wp.getX(), wp.getY());
@@ -591,16 +609,19 @@ public class FightMonitor {
         return lpnt == null ? null : WorldPoint.fromLocalInstance(client, lpnt);
     }
 
-    /** Refresh the Bounty Hunter flag from one read of the player's tile; anything thrown reads as outside. */
+    /** Refresh the FFA portal and Bounty Hunter flags from one read of the player's tile; anything thrown reads as
+     *  outside. */
     private void updateAreaFlags() {
-        boolean bountyHunter = false;
+        boolean ffaPortal = false, bountyHunter = false;
         try {
             var wp = selfPoint();
+            ffaPortal = isInFfa(wp);
             bountyHunter = isInBounty(wp);
         }
         catch (Exception ignore) {
             // Defensive: presence tracking must never break the tick loop.
         }
+        insideFfaPortal = ffaPortal;
         insideBounty = bountyHunter;
     }
 

@@ -20,8 +20,8 @@ import static javax.swing.BorderFactory.*;
 
 /**
  * The Events view: the warning until Yes in its box, then Toyco's events, Host an event, the list with its sorts, the
- * player-name search and Join Private Event, an event (its card, rules, sign-up, game, kit, standings, names, host tools
- * and banned players) and the Host form.
+ * player-name search and Join Private Event, an event (its card, rules, sign-up, channels, game, kit, standings, names,
+ * host tools and banned players) and the Host form.
  */
 public class EventsPanel extends JPanel {
     static final String[] TOURNAMENT_RULES = {"Each round you fight a player on the same score.", "Per round points",
@@ -57,7 +57,10 @@ public class EventsPanel extends JPanel {
         JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE, null, new String[]{"Yes", "No"}, "No") == JOptionPane.YES_OPTION;
     /** The tab was opened while Events was off, and its box has not shown yet. */
     private volatile boolean asking;
-    private final JPanel home = Ui.column(), top = Ui.column(), cards = Ui.column(), page = Ui.column(), ev = Ui.column();
+    /** The side panel is open on this plugin, and Events is picked in it. */
+    private boolean active, picked;
+    private final JPanel home = Ui.column(), top = Ui.column(), cards = Ui.column(), page = Ui.column();
+    private final PlayerList ev = new PlayerList();
     private final JTextField search = field("Player name"), code = field("Private code"), cardCode = field("Private code");
     private String view = "home", sort = "players";
     private boolean rulesShown;
@@ -74,7 +77,7 @@ public class EventsPanel extends JPanel {
         super(new BorderLayout());
         this.svc = svc;
         this.on = on;
-        this.loggedIn = loggedIn;
+        this.loggedIn = svc.loggedIn = loggedIn;
         this.accept = accept;
         this.icons = icons;
         this.check = check;
@@ -114,6 +117,7 @@ public class EventsPanel extends JPanel {
     /** Events was picked at the top of the panel: while Events is off, the warning's box, once out of combat. */
     public void opened() {
         if (on.getAsBoolean() && view.equals("home")) svc.list(sort, search.getText());
+        picked = true;
         asking = !on.getAsBoolean();
         draw();
         if (asking) SwingUtilities.invokeLater(this::askNow);
@@ -122,10 +126,24 @@ public class EventsPanel extends JPanel {
     /** Performance was picked: no box waits. */
     public void left() {
         asking = false;
+        picked = false;
+        seen();
     }
 
-    /** Each game tick: a box that waits is looked at again on Swing's thread. */
+    /** RuneLite opened the side panel on this plugin, or closed it. */
+    public void active(boolean active) {
+        this.active = active;
+        seen();
+    }
+
+    /** Tells the service whether an event's page can be seen now. */
+    private void seen() {
+        svc.onScreen(active && picked && on.getAsBoolean());
+    }
+
+    /** Each game tick: an ask that waits, and a box that waits is looked at again on Swing's thread. */
     public void tick() {
+        svc.tick();
         if (asking) SwingUtilities.invokeLater(this::askNow);
     }
 
@@ -167,6 +185,7 @@ public class EventsPanel extends JPanel {
 
     /** The whole view again: the warning while Events is off. */
     public void draw() {
+        seen();
         removeAll();
         if (!on.getAsBoolean()) add(text(PvPLeaderboardConfig.EVENTS_WARNING, Color.WHITE), BorderLayout.NORTH);
         else if (view.equals("host") && form != null) add(form, BorderLayout.NORTH);
@@ -224,141 +243,181 @@ public class EventsPanel extends JPanel {
         return h == null ? null : optString(optObject(h, "card"), "eid", null);
     }
 
+    /** The event's page: each part is made again only when what it shows changed. */
     private void fillEvent() {
-        ev.removeAll();
         var v = svc.view();
-        String eid = svc.shown();
+        String eid = svc.shown(), said = svc.status();
         if (v == null) {
-            ev.add(text(svc.status().isEmpty() ? "Loading." : svc.status(), Ui.MUTED));
+            say(said.isEmpty() ? "Loading." : said, Ui.MUTED, Font.PLAIN);
+            ev.flush();
             return;
         }
         var card = optObject(v, "card");
+        var players = svc.roster(eid);
         String status = optString(card, "status");
         boolean scratchKind = "scratch".equals(optString(card, "kind")), reg = optBool(v, "registered", false);
         boolean live = status.equals("open") || status.equals("running"), host = optBool(v, "host", false);
-        ev.add(text(optString(card, "title"), Color.WHITE, Font.BOLD));
-        for (String l : details(card)) ev.add(text(l, Color.WHITE));
-        ev.add(row(button(rulesShown ? "Hide rules" : "Rules", () -> {
+        say(optString(card, "title"), Color.WHITE, Font.BOLD);
+        for (String l : details(card, status.equals("open") ? players.size() : -1)) say(l, Color.WHITE, Font.PLAIN);
+        var channel = Stream.of(optObject(card, "stream"));
+        if (channel != null) linked("Host: ", channel.name, channel, "", Color.WHITE, Font.PLAIN);
+        ev.put(Arrays.asList("rules", rulesShown), () -> row(button(rulesShown ? "Hide rules" : "Rules", () -> {
             rulesShown = !rulesShown;
             changed();
         })));
-        if (rulesShown) for (String l : rules(card)) ev.add(text(l, Ui.MUTED));
+        if (rulesShown) for (String l : rules(card)) say(l, Ui.MUTED, Font.PLAIN);
         var hosted = svc.hosted();
-        if (hosted != null && eid.equals(optString(optObject(hosted, "card"), "eid")) && !optString(hosted, "code").isEmpty())
-            ev.add(big("Code: " + optString(hosted, "code")));
-        if (!svc.status().isEmpty()) ev.add(text(svc.status(), Color.WHITE));
-        if (live && !reg) ev.add(row(green("Register", () -> svc.register(eid, false))));
-        else if (reg && status.equals("open")) ev.add(row(red("Unregister", () -> svc.unregister(eid))));
+        String code = hosted != null && eid.equals(optString(optObject(hosted, "card"), "eid")) ? optString(hosted, "code") : "";
+        if (!code.isEmpty()) ev.put("Code: " + code, () -> big("Code: " + code));
+        if (!said.isEmpty()) say(said, Color.WHITE, Font.PLAIN);
+        if (live && !reg) ev.put("register" + eid, () -> row(green("Register", () -> svc.register(eid, false))));
+        else if (reg && status.equals("open")) ev.put("unregister" + eid, () -> row(red("Unregister", () -> svc.unregister(eid))));
         else if (reg && status.equals("running") && !scratchKind)
-            ev.add(row(red("Leave event", () -> svc.press("tournament/forfeit", "eid", eid))));
+            ev.put("leave" + eid, () -> row(red("Leave event", () -> svc.press("tournament/forfeit", "eid", eid))));
+        if (live && reg) channelRow(eid);
         if (scratchKind) {
-            if (scratch == null) scratch = new ScratchView(svc.tfs);
-            scratch.show(v);
-            ev.add(Ui.left(scratch));
+            if (scratch == null) scratch = Ui.left(new ScratchView(svc.tfs));
+            scratch.show(v, players);
+            ev.put(scratch);
         }
-        else tournament(eid, v, card);
-        if (host) hostTools(eid, v, status, scratchKind);
+        else tournament(eid, v, card, players);
+        if (host) hostTools(eid, v, status, scratchKind, players);
         if (host && live) banned(eid, v);
+        ev.flush();
     }
 
-    private void tournament(String eid, JsonObject v, JsonObject card) {
+    /** {@code s} as the page's next line. */
+    private void say(String s, Color c, int style) {
+        ev.put(Arrays.asList(s, c, style), () -> text(s, c, style));
+    }
+
+    /** The page's next line: {@code before}, {@code name}, the link to {@code s} unless that is null, and {@code after}. */
+    private void linked(String before, String name, Stream s, String after, Color c, int style) {
+        ev.put(Arrays.asList(before, name, s == null ? null : s.text(), after, c, style),
+            () -> StreamLink.line(before, name, s, after, style, LINE_PT, c, WIDTH));
+    }
+
+    /** The player's own channel for event {@code eid}. */
+    private void channelRow(String eid) {
+        ev.put("channel" + eid, () -> Ui.left(new StreamRow(svc, eid)));
+    }
+
+    private void tournament(String eid, JsonObject v, JsonObject card, Roster players) {
         var round = svc.kept("tournament/round", eid);
-        if (round != null && "running".equals(optString(card, "status"))) ev.add(text(roundText(round), Color.WHITE));
+        if (round != null && "running".equals(optString(card, "status"))) say(roundText(round), Color.WHITE, Font.PLAIN);
         var m = svc.match();
         if (m != null && eid.equals(optString(m, "eid"))) {
             String sid = optString(m, "sid");
             int r = Arrays.asList(TourneySvc.REGIONS).indexOf(optString(m, "opponent_region"));
-            ev.add(text("Opponent: " + optString(m, "opponent") + (r < 0 ? "" : " (" + TourneySvc.REGION_NAMES[r] + ")"),
-                Color.WHITE, Font.BOLD));
-            ev.add(text("World " + optInt(m, "world", 0) + ", " + optString(m, "place"), Color.WHITE));
-            ev.add(row(button("Opponent not here", () -> svc.press("tournament/no_show", "sid", sid)),
-                sid.equals(svc.absent()) ? button("I'm here", () -> svc.here(sid)) : null));
+            say("Opponent: " + optString(m, "opponent") + (r < 0 ? "" : " (" + TourneySvc.REGION_NAMES[r] + ")"), Color.WHITE,
+                Font.BOLD);
+            say("World " + optInt(m, "world", 0) + ", " + optString(m, "place"), Color.WHITE, Font.PLAIN);
+            boolean absent = sid.equals(svc.absent());
+            ev.put(Arrays.asList(sid, absent), () -> row(
+                button("Opponent not here", () -> svc.press("tournament/no_show", "sid", sid)),
+                absent ? button("I'm here", () -> svc.here(sid)) : null));
         }
         var kit = svc.kitOf(eid);
-        if (kit != null) ev.add(kit(kit, eid.equals(svc.registered()) && optBool(card, "kit_check", false), check.get()));
+        if (kit != null) ev.put(kit(kit, eid.equals(svc.registered()) && optBool(card, "kit_check", false), check.get()));
         var fin = svc.kept("tournament/finished", eid);
         var st = svc.kept("tournament/standings", eid);
         var rows = fin != null ? optArray(fin, "rows") : st != null ? optArray(st, "rows") : optArray(v, "rows");
-        int line = fin != null ? 0 : st != null ? optInt(st, "line", 0) : optInt(v, "line", 0);
+        boolean over = fin != null || "ended".equals(optString(card, "status"));
+        int line = over ? 0 : optInt(st != null ? st : v, "line", 0);
         if (rows.size() > 0) {
-            ev.add(header(fin != null ? "Final standings" : "Standings"));
-            ev.add(standings(rows, line, optString(optObject(v, "me"), "name")));
+            head(over ? "Final standings" : "Standings");
+            standings(rows, line, optString(optObject(v, "me"), "name"), players);
         }
         var prizes = optArray(v, "prizes");
-        if (prizes.size() > 0) ev.add(header("Prizes"));
+        if (prizes.size() > 0) head("Prizes");
+        boolean host = optBool(v, "host", false);
         for (var e : prizes) {
             if (!e.isJsonObject()) continue;
             var p = e.getAsJsonObject();
             int place = optInt(p, "place", 0);
-            var l = text(prize(p), Color.WHITE);
-            ev.add(optBool(v, "host", false) && !optBool(p, "paid", false)
-                ? row(l, button("Mark paid", () -> svc.press("host/paid", "eid", eid, "place", place))) : l);
+            if (!host || optBool(p, "paid", false)) say(prize(p), Color.WHITE, Font.PLAIN);
+            else ev.put(Arrays.asList(eid, p), () -> row(text(prize(p), Color.WHITE),
+                button("Mark paid", () -> svc.press("host/paid", "eid", eid, "place", place))));
         }
-        var names = names(v, "names");
-        if (!names.isEmpty() && "open".equals(optString(card, "status"))) {
-            ev.add(header("Players"));
-            ev.add(text(String.join(", ", names), Color.WHITE));
-        }
+        if (players.size() < 1 || !"open".equals(optString(card, "status"))) return;
+        head("Players");
+        for (var p : players.players()) ev.put(p, () -> StreamLink.of(name(optString(p, "name")), Stream.of(optObject(p, "stream"))));
     }
 
-    /** The host's tools: Start Event Now and Cancel, or End Event; while the event is live each player's name, which a
-     *  click opens or closes: under it Remove and Ban, and in a team From Scratch event's lobby "To team" with Move;
-     *  then each dispute. */
-    private void hostTools(String eid, JsonObject v, String status, boolean scratchKind) {
-        ev.add(big("Host tools"));
+    private static JLabel name(String s) {
+        return Ui.left(Ui.label(null, s, Font.PLAIN, LINE_PT, Color.WHITE));
+    }
+
+    private void head(String s) {
+        ev.put("# " + s, () -> header(s));
+    }
+
+    /** The host's tools: Start Event Now and Cancel, or End Event; while the event is live the channel of a host who does
+     *  not play, and the name of each player who is not out, which a click opens or closes: under it Remove and Ban, and in
+     *  a team From Scratch event's lobby "To team" with Move; then each dispute. */
+    private void hostTools(String eid, JsonObject v, String status, boolean scratchKind, Roster players) {
+        ev.put("tools", () -> big("Host tools"));
         if (status.equals("open"))
-            ev.add(row(button("Start Event Now", () -> svc.press("host/start_now", "eid", eid)), button("Cancel", () -> svc.press("host/cancel", "eid", eid))));
-        if (status.equals("running")) ev.add(row(button("End Event", () -> svc.press("host/end", "eid", eid))));
+            ev.put("open" + eid, () -> row(button("Start Event Now", () -> svc.press("host/start_now", "eid", eid)),
+                button("Cancel", () -> svc.press("host/cancel", "eid", eid))));
+        if (status.equals("running")) ev.put("running" + eid, () -> row(button("End Event", () -> svc.press("host/end", "eid", eid))));
         var card = optObject(v, "card");
-        int size = optInt(card, "team_size", 1);
+        int size = optInt(card, "team_size", 1), teams = Math.max(1, (optInt(card, "max_players", 1) + size - 1) / size);
         boolean live = status.equals("open") || status.equals("running");
-        for (String name : live ? names(v, "names") : new ArrayList<String>()) {
-            var who = text(name, Color.WHITE);
-            who.setName("host-player-" + name);
-            onRelease(Ui.maxH(who, who.getPreferredSize().height), () -> {
-                hostOpen = name.equals(hostOpen) ? null : name;
-                changed();
+        if (live && !optBool(v, "registered", false)) channelRow(eid);
+        for (var p : live ? players.players() : List.<JsonObject>of()) {
+            if (optBool(p, "out", false)) continue;
+            String name = optString(p, "name");
+            ev.put("host-player-" + name, () -> {
+                var who = name(name);
+                who.setName("host-player-" + name);
+                return onRelease(Ui.pin(who), () -> {
+                    hostOpen = name.equals(hostOpen) ? null : name;
+                    changed();
+                });
             });
-            ev.add(who);
             if (!name.equals(hostOpen)) continue;
-            ev.add(row(button("Remove", () -> svc.press("host/remove", "eid", eid, "name", name)),
+            ev.put(Arrays.asList("remove", eid, name), () -> row(
+                button("Remove", () -> svc.press("host/remove", "eid", eid, "name", name)),
                 button("Ban", () -> svc.press("host/ban", "eid", eid, "name", name))));
-            if (scratchKind && size > 1 && svc.tfs.boardOf(eid) == null) {
-                var team = new JSpinner(new SpinnerNumberModel(1, 1, Math.max(1, (optInt(card, "max_players", 1) + size - 1) / size), 1));
-                Ui.font(team, Font.PLAIN, LINE_PT);
-                ev.add(row(text("To team", Color.WHITE), team, button("Move", () ->
-                    svc.press("host/move", "eid", eid, "name", name, "team", team.getValue()))));
-            }
+            if (scratchKind && size > 1 && svc.tfs.boardOf(eid) == null) ev.put(Arrays.asList("move", eid, name, teams), () -> {
+                var team = Ui.font(new JSpinner(new SpinnerNumberModel(1, 1, teams, 1)), Font.PLAIN, LINE_PT);
+                return row(text("To team", Color.WHITE), team, button("Move", () ->
+                    svc.press("host/move", "eid", eid, "name", name, "team", team.getValue())));
+            });
         }
         for (var e : optArray(v, "disputes")) {
             if (!e.isJsonObject()) continue;
             var d = e.getAsJsonObject();
             String sid = optString(d, "sid");
             var two = names(d, "names");
-            List<String> choices = new ArrayList<>(two);
-            choices.add("Draw");
-            choices.add("No result");
-            var pick = Ui.font(new JComboBox<>(choices.toArray(new String[0])), Font.PLAIN, LINE_PT);
-            ev.add(text("Disputed, round " + optInt(d, "round", 0) + ": " + String.join(" vs ", two), Color.WHITE));
-            ev.add(row(pick, button("Decide", () -> {
-                int i = pick.getSelectedIndex(), n = two.size();
-                svc.press("host/decide", "eid", eid, "sid", sid, "winner", i < n ? two.get(i) : null,
-                    "outcome", i == n ? "draw" : i > n ? "none" : null);
-            })));
+            ev.put(sid, () -> text("Disputed, round " + optInt(d, "round", 0) + ": " + String.join(" vs ", two), Color.WHITE));
+            ev.put(Arrays.asList(eid, d), () -> {
+                List<String> choices = new ArrayList<>(two);
+                choices.add("Draw");
+                choices.add("No result");
+                var pick = Ui.font(new JComboBox<>(choices.toArray(new String[0])), Font.PLAIN, LINE_PT);
+                return row(pick, button("Decide", () -> {
+                    int i = pick.getSelectedIndex(), n = two.size();
+                    svc.press("host/decide", "eid", eid, "sid", sid, "winner", i < n ? two.get(i) : null,
+                        "outcome", i == n ? "draw" : i > n ? "none" : null);
+                }));
+            });
         }
     }
 
     /** The host's banned players, each with Unban. */
     private void banned(String eid, JsonObject v) {
         var names = names(v, "banned");
-        if (!names.isEmpty()) ev.add(header("Banned players"));
-        for (String n : names) ev.add(row(text(n, Color.WHITE), button("Unban", () -> svc.press("host/unban", "eid", eid, "name", n))));
+        if (!names.isEmpty()) head("Banned players");
+        for (String n : names) ev.put(Arrays.asList("unban", eid, n), () -> row(text(n, Color.WHITE),
+            button("Unban", () -> svc.press("host/unban", "eid", eid, "name", n))));
     }
 
     // ---------------------------------------------------------------- texts
 
-    /** The card's details, one line each. */
-    static List<String> details(JsonObject c) {
+    /** The card's details, one line each, with {@code players} players (-1: the card's own count). */
+    private static List<String> details(JsonObject c, int players) {
         List<String> out = new ArrayList<>();
         boolean scratch = "scratch".equals(optString(c, "kind"));
         if (!scratch) out.add("Format: " + ("knockout".equals(optString(c, "format")) ? "Knockout" : "Swiss"));
@@ -375,7 +434,7 @@ public class EventsPanel extends JPanel {
             default:
                 out.add("Cancelled");
         }
-        out.add("Players: " + optInt(c, "players", 0) + "/" + optInt(c, "max_players", 0));
+        out.add("Players: " + (players < 0 ? optInt(c, "players", 0) : players) + "/" + optInt(c, "max_players", 0));
         if (scratch) {
             int size = optInt(c, "team_size", 1);
             out.add(size <= 1 ? "Solo" : "Team size: " + size);
@@ -437,20 +496,18 @@ public class EventsPanel extends JPanel {
 
     // ---------------------------------------------------------------- parts
 
-    private JComponent standings(JsonArray rows, int line, String me) {
-        var p = Ui.column();
+    private void standings(JsonArray rows, int line, String me, Roster players) {
         for (int i = 0; i < rows.size(); i++) {
-            if (line > 0 && i == line) {
+            if (line > 0 && i == line) ev.put("cut", () -> {
                 JLabel cut = text("Elimination line", RED);
                 cut.setBorder(createMatteBorder(1, 0, 0, 0, RED));
-                p.add(cut);
-            }
+                return cut;
+            });
             var r = rows.get(i).getAsJsonObject();
             String name = optString(r, "name");
-            p.add(text(optInt(r, "place", i + 1) + ". " + name + "  " + points(optDouble(r, "points", 0)),
-                optInt(r, "out", 0) > 0 ? Ui.MUTED : Color.WHITE, name.equals(me) ? Font.BOLD : Font.PLAIN));
+            linked(optInt(r, "place", i + 1) + ". ", name, players.stream(name), " " + points(optDouble(r, "points", 0)),
+                optInt(r, "out", 0) > 0 ? Ui.MUTED : Color.WHITE, name.equals(me) ? Font.BOLD : Font.PLAIN);
         }
-        return Ui.left(p);
     }
 
     /** The kit's worn items laid out like the equipment tab, then its inventory as the kit lays it out, from item icons.

@@ -18,6 +18,7 @@ import net.runelite.api.*;
 import net.runelite.api.events.*;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.client.callback.*;
+import net.runelite.client.chat.*;
 import net.runelite.client.config.*;
 import net.runelite.client.eventbus.*;
 import net.runelite.client.events.*;
@@ -52,10 +53,16 @@ public class PvPLeaderboardPlugin extends Plugin {
 	private OverlayManager overlayManager;
 
 	@Inject
+	private WinStreakOverlay winStreakOverlay;
+
+	@Inject
 	private FightBoxOverlay fightBoxOverlay;
 
 	@Inject
 	private ConfigManager configManager;
+
+	@Inject
+	private ChatMessageManager chatMessageManager;
 
 	@Inject
 	private MouseManager mouseManager;
@@ -91,6 +98,9 @@ public class PvPLeaderboardPlugin extends Plugin {
 	private TfsValueOverlay tfsBox;
 
 	@Inject
+	private GpTextOverlay gpText;
+
+	@Inject
 	private ItemManager itemManager;
 
 	@Inject
@@ -116,13 +126,15 @@ public class PvPLeaderboardPlugin extends Plugin {
 	private EventsPanel eventsPanel;
 	private NavigationButton navButton;
 	private TourneyPopup tourneyPopup;
+	private Reminders reminders;
 	private TournamentOpponentOverlay oppOverlay;
 	private MatchWatch matchWatch;
 	private TfsWatch tfsWatch;
 	private TfsGateOverlay tfsGate;
 	private ArenaGearOverlay arenaGear;
-	/** The setting that holds the ended events this install hosts with prizes to mark paid, by eid. */
-	private static final String UNPAID = "eventsUnpaid", REGION = "lobbyRegion";
+	/** The settings that hold the ended events this install hosts with prizes to mark paid, by eid, the world region and
+	 *  the player's channel. */
+	private static final String UNPAID = "eventsUnpaid", REGION = "lobbyRegion", STREAM = "eventsStream";
 	/** The name the socket was last given; null while none is. */
 	private String connectedAs;
 	/** Whether the install id was asked for: only once Events is on. */
@@ -133,16 +145,34 @@ public class PvPLeaderboardPlugin extends Plugin {
 	/** The character the fight history was last shown for in this login session; null after a logout. */
 	private String shownFor;
 
-	/** The Performance Box's Alt buttons, ahead of RuneLite's drag, so a press on one never moves the box. */
+	private final HitClock hits = new HitClock(() -> System.nanoTime() / 1_000_000L);
+
+	/** The two boxes' Alt buttons, ahead of RuneLite's drag, so a press on one never moves the box. */
 	private final MouseAdapter boxMouse = new MouseAdapter() {
 		public MouseEvent mousePressed(MouseEvent e) {
 			if (tourneyPopup != null && tourneyPopup.press(e).isConsumed()) return e;
 			var m = client.getMouseCanvasPosition();
 			AltButton.press(e, m.getX(), m.getY(), (k, v) -> configManager.setConfiguration(FightMonitor.CONFIG_GROUP, k, v),
-				fightBoxOverlay.button);
+				winStreakOverlay.button, fightBoxOverlay.button);
 			return e;
 		}
 	};
+
+	/** In a fight with a player, or the player's own hit in the last 10 seconds. */
+	private boolean busy() {
+		return fightMonitor.isInCombat() || hits.recent();
+	}
+
+	/** The setting {@code key} is {@code v}, none for an empty one. */
+	private void store(String key, String v) {
+		if (v.isEmpty()) configManager.unsetConfiguration(FightMonitor.CONFIG_GROUP, key);
+		else configManager.setConfiguration(FightMonitor.CONFIG_GROUP, key, v);
+	}
+
+	/** {@code text} as a game message in the chatbox. */
+	private void chat(String text) {
+		chatMessageManager.queue(QueuedMessage.builder().type(ChatMessageType.GAMEMESSAGE).runeLiteFormattedMessage(text).build());
+	}
 
 	/** Logged in, or a region load inside the game. */
 	private static boolean inGame(GameState s) {
@@ -160,19 +190,18 @@ public class PvPLeaderboardPlugin extends Plugin {
 		// fights, the arena kits are read while the player is in an event with a kit, and the duel screen and the
 		// Supplies chest mark a kit that does not match; From Scratch's watcher, its boxes and overlays.
 		tourneySvc.start();
-		tourneySvc.unpaidStore(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, UNPAID), v -> {
-			if (v.isEmpty()) configManager.unsetConfiguration(FightMonitor.CONFIG_GROUP, UNPAID);
-			else configManager.setConfiguration(FightMonitor.CONFIG_GROUP, UNPAID, v);
-		});
+		tourneySvc.unpaidStore(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, UNPAID), v -> store(UNPAID, v));
+		tourneySvc.streamStore(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, STREAM), v -> store(STREAM, v));
 		tourneySvc.regionStore(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, REGION),
 			v -> configManager.setConfiguration(FightMonitor.CONFIG_GROUP, REGION, v));
-		tourneyPopup = new TourneyPopup(client, fightMonitor::isInCombat, System::currentTimeMillis);
+		tourneyPopup = new TourneyPopup(client, this::busy, System::currentTimeMillis);
+		reminders = new Reminders(tourneySvc, tourneyPopup, config::showTournamentReminders,
+			() -> configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "showTournamentReminders", false), this::chat, tourneySvc::nowMs);
 		kitReader.setActive(() -> tourneySvc.checkedKit() != null);
 		matchWatch = new MatchWatch(client, tourneySvc, perfTracker, kitStore, kitReader, System::currentTimeMillis);
 		arenaGear = new ArenaGearOverlay(client, tooltipManager, kitReader, tourneySvc, matchWatch::check);
 		eventBus.register(arenaGear);
-		tfsWatch = tourneySvc.tfsWatch(tourneyPopup, client, itemManager::canonicalize, fightMonitor::isInCombat, this::openEvent,
-			this::odd);
+		tfsWatch = tourneySvc.tfsWatch(tourneyPopup, client, itemManager::canonicalize, this::busy, this::openEvent, this::odd);
 		eventBus.register(tfsWatch);
 		tfsGate = new TfsGateOverlay(client, tfsWatch);
 		oppOverlay = new TournamentOpponentOverlay(outlineRenderer, matchWatch::opponent);
@@ -214,11 +243,13 @@ public class PvPLeaderboardPlugin extends Plugin {
 			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxRowNames", "DYNAMIC");
 			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "fightBoxDefaultsDone", "true");
 		}
+		overlayManager.add(winStreakOverlay);
 		overlayManager.add(fightBoxOverlay);
 		overlayManager.add(tourneyPopup);
 		overlayManager.add(oppOverlay);
 		overlayManager.add(tfsGate);
 		overlayManager.add(tfsBox);
+		overlayManager.add(gpText);
 		overlayManager.add(arenaGear);
 		retireVisualSwitch();
 
@@ -230,11 +261,13 @@ public class PvPLeaderboardPlugin extends Plugin {
 
 	protected void shutDown() throws Exception {
 		mouseManager.unregisterMouseListener(boxMouse);
+		overlayManager.remove(winStreakOverlay);
 		overlayManager.remove(fightBoxOverlay);
 		overlayManager.remove(tourneyPopup);
 		overlayManager.remove(oppOverlay);
 		overlayManager.remove(tfsGate);
 		overlayManager.remove(tfsBox);
+		overlayManager.remove(gpText);
 		overlayManager.remove(arenaGear);
 		tourneyPopup.clear();
 		eventBus.unregister(tfsWatch);
@@ -288,11 +321,13 @@ public class PvPLeaderboardPlugin extends Plugin {
 		retireVisualSwitch();
 	}
 
-	/** A settings profile that still has the removed "Turn off all visual settings" ticked: the Performance Box set off,
-	 *  the switch cleared. */
+	/** A settings profile that still has the removed "Turn off all visual settings" ticked: each visual it covered set
+	 *  off, the switch cleared. */
 	private void retireVisualSwitch() {
 		if (!"true".equals(configManager.getConfiguration(FightMonitor.CONFIG_GROUP, "turnOffVisuals"))) return;
-		configManager.setConfiguration(FightMonitor.CONFIG_GROUP, "showFightBox", false);
+		for (String key : new String[]{"showFightBox", "showKillStreakBox", "killStreakBoxInFfaPortal", "showTournamentReminders",
+			"showTfsGpText"})
+			configManager.setConfiguration(FightMonitor.CONFIG_GROUP, key, false);
 		configManager.unsetConfiguration(FightMonitor.CONFIG_GROUP, "turnOffVisuals");
 	}
 
@@ -338,6 +373,7 @@ public class PvPLeaderboardPlugin extends Plugin {
 			kitReader.tick();
 			matchWatch.tick();
 			eventsPanel.tick();
+			reminders.tick();
 			connect();
 			if (loginWait > 0 && --loginWait == 0) {
 				loginWait = -1;
@@ -397,6 +433,7 @@ public class PvPLeaderboardPlugin extends Plugin {
 
 	@Subscribe
 	public void onHitsplatApplied(HitsplatApplied hitsplatApplied) {
+		hits.onHit(hitsplatApplied);
 		fightMonitor.handleHit(hitsplatApplied);
 		perfTracker.onHit(hitsplatApplied);
 		matchWatch.hit(hitsplatApplied);

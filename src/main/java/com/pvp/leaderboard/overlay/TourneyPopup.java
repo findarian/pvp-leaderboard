@@ -17,14 +17,15 @@ import static java.awt.RenderingHints.*;
  * opaque and the text solid. A box waits while the player is in combat; each time it starts to show it reads its lines
  * (a box with none is dropped) and its 20 s start. A pairing closes for good when combat starts while it shows, or on
  * {@link #challenged()}. A box's button, at the bottom left, closes it and runs its action; its close button, at the
- * bottom right, closes it. A held box has no time limit and no close button, and shows its lines as they read now,
- * while it has any; a box queued while a held box is the last one goes ahead of it. A line that starts with
- * {@code TfsWatch.RED} is drawn in red, without it.
+ * bottom right, closes it; a reminder's "Don't show this again", left of that one, closes it and runs its own action. A
+ * held box has no time limit and no close button, and shows its lines as they read now, while it has any; a box queued
+ * while a held box is the last one goes ahead of it. A line that starts with {@code TfsWatch.RED} is drawn in red,
+ * without it.
  */
 @Slf4j
 public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
     static final int W = 330, PAD = 8, TOP = 22, BTN_H = 22;
-    static final String DISMISS = "Dismiss";
+    static final String DISMISS = "Dismiss", NEVER = "Don't show this again";
     public static final Color RED_FG = new Color(0xFF3B3B);
 
     /** The seconds a box that is not held shows. */
@@ -37,6 +38,8 @@ public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
         final Supplier<String[]> source;
         final String button, close;
         final Runnable press;
+        /** A reminder's "Don't show this again". */
+        Runnable never;
         long since;
         String[] lines;
         List<String> title, body;
@@ -57,7 +60,7 @@ public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
     private final LongSupplier now;
     /** The box on screen and its buttons, from the last frame; {@code null} while none shows. */
     volatile Box shown;
-    volatile Rectangle hereAt, dismissAt;
+    volatile Rectangle hereAt, neverAt, dismissAt;
 
     public TourneyPopup(Client client, BooleanSupplier inCombat, LongSupplier now) {
         super(client, log, "TourneyPopup", W, TOP);
@@ -75,6 +78,12 @@ public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
 
     public synchronized void notice(Supplier<String[]> lines) {
         add(new Box(false, false, lines, null, DISMISS, null));
+    }
+
+    public synchronized void remind(Runnable register, Runnable never, Supplier<String[]> lines) {
+        Box b = new Box(false, false, lines, register == null ? null : "Register", DISMISS, register);
+        b.never = never;
+        add(b);
     }
 
     /** A box with no time limit and no close button, shown while {@code lines} has lines, whose {@code button}
@@ -107,7 +116,7 @@ public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
 
     private void hide() {
         shown = null;
-        hereAt = dismissAt = null;
+        hereAt = neverAt = dismissAt = null;
     }
 
     /** The first box that may show and whose time has not run out; the boxes before it are dropped. */
@@ -162,17 +171,21 @@ public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
         return true;
     }
 
-    /** A press on the box's button closes it and runs its action; one on its close button closes it. Each is consumed;
-     *  any other press passes through. */
+    /** A press on one of the box's buttons closes it, runs that button's action and is consumed; any other press passes
+     *  through. */
     public MouseEvent press(MouseEvent e) {
-        Rectangle button = hereAt, close = dismissAt;
-        boolean run = button != null && button.contains(e.getPoint());
-        if (run || close != null && close.contains(e.getPoint())) {
+        boolean run = at(hereAt, e), never = at(neverAt, e);
+        if (run || never || at(dismissAt, e)) {
             Box b = close();
-            if (run && b != null && b.press != null) b.press.run();
+            Runnable job = b == null ? null : run ? b.press : never ? b.never : null;
+            if (job != null) job.run();
             e.consume();
         }
         return e;
+    }
+
+    private static boolean at(Rectangle r, MouseEvent e) {
+        return r != null && r.contains(e.getPoint());
     }
 
     /** The box on screen leaves the queue; {@code null} when it already left. */
@@ -213,7 +226,7 @@ public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
     }
 
     /** The title, the lines and the buttons, solid over the frame: the box's button at the bottom left, its close
-     *  button at the bottom right. */
+     *  button at the bottom right, "Don't show this again" left of that one. */
     void paintBody(Graphics2D g, int x, int y) {
         Box b = shown;
         g.setComposite(AlphaComposite.SrcOver);
@@ -223,8 +236,9 @@ public final class TourneyPopup extends Popup implements TourneySvc.Boxes {
         lines(g, b.body, FontManager.getRunescapeFont(), BODY_FG, x, y + b.titleH + PAD / 2);
         var fm = g.getFontMetrics(FontManager.getRunescapeBoldFont());
         int by = y + b.h - PAD - BTN_H;
-        int cw = b.close == null ? 0 : fm.stringWidth(b.close) + 2 * PAD;
+        int cw = b.close == null ? 0 : fm.stringWidth(b.close) + 2 * PAD, nw = fm.stringWidth(NEVER) + 2 * PAD;
         dismissAt = b.close == null ? null : button(g, x + W - PAD - cw, by, cw, BTN_H, b.close);
+        neverAt = b.never == null ? null : button(g, x + W - 2 * PAD - cw - nw, by, nw, BTN_H, NEVER);
         hereAt = b.button == null ? null : button(g, x + PAD, by, fm.stringWidth(b.button) + 2 * PAD, BTN_H, b.button);
     }
 

@@ -339,11 +339,15 @@ public class PerfTracker implements FightMonitor.PerfSink {
         energy = value;
     }
 
+    public void died() {
+        died(null);
+    }
+
     /** The local player died and no fight settled it: each open fight in which the opponent attacked is kept as a
-     *  death. */
-    public synchronized void died() {
+     *  death in {@code style}. */
+    public synchronized void died(String style) {
         try {
-            for (var f : new ArrayList<>(fights.values())) if (f.them.attacks > 0) close(f, "died", null, "result=died");
+            for (var f : new ArrayList<>(fights.values())) if (f.them.attacks > 0) close(f, "died", style, "result=died");
         }
         catch (RuntimeException ex) {
         }

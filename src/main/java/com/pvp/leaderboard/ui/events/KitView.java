@@ -48,12 +48,14 @@ final class KitView extends JPanel {
         this.kit = kit;
         this.base = base;
         this.changed = changed;
+        var reset = EventsPanel.button("Reset to " + base.name, () -> edit(() -> kit.set(base)));
+        if (reset.getPreferredSize().width > EventsPanel.WIDTH) reset.setText("Reset kit");
         var col = Ui.column();
         col.add(title);
         col.add(pic);
         col.add(Ui.left(HostForm.line("Build", build)));
         col.add(Ui.left(HostForm.line("Spellbook", book)));
-        col.add(EventsPanel.row(EventsPanel.button("Reset to " + base.name, () -> edit(() -> kit.set(base)))));
+        col.add(EventsPanel.row(reset));
         col.add(EventsPanel.row(EventsPanel.button("No kit", () -> edit(kit::clear)), EventsPanel.button("Done", done)));
         col.add(Ui.left(HostForm.line("Add to", to)));
         col.add(EventsPanel.row(search));

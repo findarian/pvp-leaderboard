@@ -4,6 +4,7 @@ import com.google.gson.*;
 import com.pvp.leaderboard.service.socket.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 import java.util.function.*;
 import java.util.regex.*;
 import javax.inject.*;
@@ -29,13 +30,17 @@ public class TourneySvc {
 
         /** Lines read when the box shows; none drops it. */
         void notice(Supplier<String[]> lines);
+
+        /** A reminder's {@code lines}, read when the box shows (none drops it), for 20 s with "Register", which runs
+         *  {@code register} (null: no such button), "Don't show this again", which runs {@code never}, and "Dismiss". */
+        void remind(Runnable register, Runnable never, Supplier<String[]> lines);
     }
 
     static final String WRONG_KIT = "You do not have the right equipment, finish the fight with the right equipment "
         + "before the end of the round or you will be given a loss this round";
     static final String OTHER_EVENT = "You're in another event, would you like to unregister for that one to register for this one?";
     public static final String NAME_REFUSED = "Your name can't be used.";
-    public static final String NOT_CONNECTED = "Not connected.";
+    public static final String NOT_CONNECTED = "Not connected.", WAITING = "Waiting for the connection.";
     private static final Map<String, String> ERRORS = Map.ofEntries(
         Map.entry("not_found", "Event not found."),
         Map.entry("full", "The event is full."),
@@ -57,6 +62,7 @@ public class TourneySvc {
         "paid", "Prize marked paid.", "ban", "Player banned.", "unban", "Player unbanned.");
     private static final Map<String, String> GONE = Map.of("cancelled", "The event was cancelled.",
         "ended", "The event has ended.", "removed", "You are no longer in this event.");
+    private static final Set<String> CLOSED = Set.of("ended", "cancelled");
     private static final Pattern EID = Pattern.compile("[A-Za-z0-9]{10}");
     /** The regions' wire codes and names. */
     public static final String[] REGIONS = {"na-e", "na-w", "eu", "br", "oce", "other"},
@@ -64,8 +70,12 @@ public class TourneySvc {
     /** The most stored events with prizes to mark paid, and how long one is kept after its start. */
     static final int UNPAID_MAX = 10;
     static final long UNPAID_SEC = 30 * 86400L;
+    /** How long a press waits for the server to answer hello. */
+    private static final long WAIT_MS = 15_000L;
     /** The frames kept per event: the last of each. */
     private static final String[] KEPT = {"tournament/round", "tournament/standings", "tournament/finished"};
+    /** What a view without players keeps of the one before it. */
+    private static final String[] PAGE = {"rows", "line", "disputes", "banned"};
 
     public final TfsSvc tfs;
     private final SocketMgr socket;
@@ -75,6 +85,11 @@ public class TourneySvc {
     /** Each event's last card, and its kit. */
     private final Map<String, JsonObject> cards = new ConcurrentHashMap<>();
     private final Map<String, GearSet> eventKits = new ConcurrentHashMap<>();
+    /** Toyco's events still to start, each as the last hello named it or its later card. */
+    private final Map<String, JsonObject> toyco = new ConcurrentHashMap<>();
+    /** The PC's elapsed-time counter, and {@link #nowMs}. */
+    LongSupplier mono = () -> System.nanoTime() / 1_000_000;
+    volatile LongSupplier clock = System::currentTimeMillis;
     /** The ended events this install hosts with a prize not marked paid, oldest first. */
     private final Set<String> unpaid = new CopyOnWriteArraySet<>();
     private volatile Consumer<String> saveUnpaid = s -> { };
@@ -83,16 +98,29 @@ public class TourneySvc {
     private volatile boolean helloed;
     /** The server refused the player's name on the open socket. */
     private volatile boolean refused;
+    /** The server answered hello on the open socket, with a refusal or not, {@code name_in_use} aside. */
+    private volatile boolean answered;
     private volatile JsonObject list, view, hosted, match, decided;
     private volatile List<GearSet> kits = List.of();
+    /** The kit list was asked for on the open socket. */
+    private final AtomicBoolean kitsAsked = new AtomicBoolean();
     /** The arena list as the server sent it, and each of its items looked up. */
     private volatile JsonArray arenaList = new JsonArray();
     private final Map<Integer, ArenaItem> arena = new ConcurrentHashMap<>();
     /** The event shown in the panel, its code when found by one, the event this install is registered in, the game
      *  reported absent, and the last outcome to show. */
     private volatile String shown, shownCode, registered, absent, status = "";
+    /** Each event's players. */
+    private final Map<String, Roster> rosters = new ConcurrentHashMap<>();
+    /** The shown event's page can be seen, and the open socket was told that a page can. */
+    private volatile boolean onScreen, watched;
+    /** When the shown event is asked for again; 0 while no ask waits. */
+    private long askAt;
     private volatile String listSort, listQuery, region;
     private volatile Consumer<String> saveRegion = r -> { };
+    /** The player's channel; null for none. */
+    private volatile Stream stream;
+    private volatile Consumer<String> saveStream = s -> { };
     /** The last host/create or event/register, sent again with a puzzle's answer. */
     private volatile String pendingCmd;
     /** A Join Private Event press waits for its card, to sign up with its code. */
@@ -100,14 +128,20 @@ public class TourneySvc {
     private volatile JsonObject pendingData;
     /** The puzzle being worked out; null for none. */
     private volatile CompletableFuture<String> solving;
+    /** Whether the player is logged in. */
+    public BooleanSupplier loggedIn = () -> true;
+    /** The press that waits, made again once hello is answered (null: none), and until when it waits. */
+    private Runnable waiting;
+    private long waitsTill;
 
     @Inject
     public TourneySvc(SocketMgr socket, SocketBus bus) {
         this.socket = socket;
         this.bus = bus;
         tfs = new TfsSvc(socket, bus);
-        tfs.now = System::currentTimeMillis;
-        tfs.unsent = () -> sent(false);
+        tfs.now = this::nowMs;
+        tfs.out = (cmd, d) -> press(cmd, d, () -> tfs.out.press(cmd, d));
+        tfs.again = this::again;
     }
 
     /** Registers the handlers, once. */
@@ -119,8 +153,10 @@ public class TourneySvc {
         socket.addResyncListener(tfs::resend);
         socket.addStateListener(() -> {
             if (!socket.isOpen()) {
-                helloed = false;
+                helloed = answered = false;
+                kitsAsked.set(false);
                 clearRefused();
+                watched = false;
             }
             fire();
         });
@@ -191,15 +227,27 @@ public class TourneySvc {
             String eid = optString(d, "eid");
             if (eid.equals(registered)) registered = null;
             status = "Unregistered.";
+            out(eid);
             refresh(eid);
         });
         bus.register("event/view", this::viewed);
-        bus.register("event/started", d -> refresh(optString(d, "eid")));
-        bus.register("event/gone", d -> {
+        bus.register("event/roster", d -> {
             String eid = optString(d, "eid");
-            if (eid.equals(registered)) leave();
-            if (eid.equals(shown)) status = GONE.getOrDefault(optString(d, "why"), "");
+            if (roster(eid).change(d)) again(eid);
             fire();
+        });
+        bus.register("event/streamed", d -> {
+            status = d.has("stream") ? "Channel saved." : "Channel removed.";
+            refresh(optString(d, "eid"));
+        });
+        bus.register("event/started", d -> turned(optString(d, "eid"), optString(d, "eid").equals(registered)));
+        bus.register("event/gone", d -> {
+            String eid = optString(d, "eid"), why = optString(d, "why");
+            boolean in = eid.equals(registered);
+            if (in) leave();
+            if (eid.equals(shown)) status = GONE.getOrDefault(why, "");
+            if (why.equals("removed")) out(eid);
+            turned(eid, in);
         });
         for (String cmd : KEPT) bus.register(cmd, d -> {
             String eid = optString(d, "eid");
@@ -208,7 +256,7 @@ public class TourneySvc {
             if (cmd.equals("tournament/finished")) {
                 boolean mine = eid.equals(registered);
                 if (mine) leave();
-                if (!mine || eid.equals(shown)) send("event/view", "eid", eid, "code", eid.equals(shown) ? shownCode : null);
+                if (!mine || eid.equals(shown)) ask(eid);
             }
             fire();
         });
@@ -280,34 +328,66 @@ public class TourneySvc {
     }
 
     private void hello(JsonObject d) {
-        helloed = true;
+        long now = optLong(d, "now", 0), at = mono.getAsLong();
+        if (now > 0) clock = () -> now * 1000 + mono.getAsLong() - at;
+        toyco.clear();
+        for (var e : optArray(d, "toyco")) if (e.isJsonObject()) toyco.put(optString(e.getAsJsonObject(), "eid"), e.getAsJsonObject());
+        helloed = answered = true;
         clearRefused();
         if (NOT_CONNECTED.equals(status)) status = "";
         String eid = optString(d, "eid", null);
         if (eid == null) leave();
         else registered = eid;
         send("host/mine");
-        send("kits/get");
-        if (eid != null) send("event/view", "eid", eid);
+        if (eid != null) ask(eid);
         String s = shown;
-        if (s != null && !s.equals(eid)) send("event/view", "eid", s, "code", shownCode);
-        for (String e : unpaid) if (!e.equals(eid) && !e.equals(s)) send("event/view", "eid", e);
+        if (s != null && !s.equals(eid)) ask(s);
+        for (String e : unpaid) if (!e.equals(eid) && !e.equals(s)) ask(e);
         if (listSort != null) list(listSort, listQuery);
+        release();
         fire();
     }
 
+    /** An event view. Through one without players those held stay, with the last one's {@link #PAGE}; of a private event
+     *  whose host the player is not, and which they are not in, neither does. */
     private void viewed(JsonObject d) {
-        var card = optObject(d, "card");
+        JsonObject card = optObject(d, "card"), me = optObject(d, "me"), was = view;
         card(card);
         String eid = optString(card, "eid");
         if (eid.equals(registered)) match = optObject(d, "match");
+        if (d.has("rows")) kept.remove("tournament/standings#" + eid);
+        if (d.has("round")) kept.put("tournament/round#" + eid, optObject(d, "round"));
         boolean listed = keepUnpaid(d) || unpaid.contains(eid);
         if (!eid.equals(shown)) {
             if (listed) fire();
             return;
         }
+        if (roster(eid).view(d)) again(eid);
+        if (!d.has("roster") && !d.has("names")) {
+            if (optBool(card, "private", false) && !optBool(d, "host", false) && (me == null || "removed".equals(optString(me, "state"))))
+                drop(eid);
+            else if (was != null) for (String k : PAGE) if (was.has(k) && !d.has(k)) d.add(k, was.get(k));
+        }
         view = d;
         fire();
+    }
+
+    /** The player is out of event {@code eid}: of a private one they do not host, only its card stays. */
+    private void out(String eid) {
+        var card = cards.get(eid);
+        if (!optBool(card, "private", false) || eid.equals(optString(optObject(hosted, "card"), "eid"))) return;
+        drop(eid);
+        if (!eid.equals(shown)) return;
+        var v = new JsonObject();
+        v.add("card", card);
+        view = v;
+    }
+
+    /** Drops the names held of event {@code eid}. */
+    private void drop(String eid) {
+        roster(eid).clear();
+        tfs.drop(eid);
+        for (String cmd : KEPT) kept.remove(cmd + "#" + eid);
     }
 
     /** Keeps an ended event this install hosts while a prize is not marked paid, for 30 days from its start, at most
@@ -354,6 +434,7 @@ public class TourneySvc {
      *  reads {@link #NAME_REFUSED}; a hello refused with {@code name_in_use} or {@code too_many_names} shows nothing. */
     private void error(JsonObject d) {
         String cmd = optString(d, "cmd"), code = optString(d, "code");
+        if ("event/view".equals(cmd)) for (var r : rosters.values()) r.refused();
         if ("puzzle_needed".equals(code)) {
             status = "Checking, up to 30 seconds.";
         }
@@ -367,6 +448,10 @@ public class TourneySvc {
         else if (!"hello".equals(cmd) || !"name_in_use".equals(code) && !"too_many_names".equals(code)) {
             if (cmd.equals(pendingCmd)) pendingCmd = null;
             status = refused && "no_name".equals(code) ? NAME_REFUSED : ERRORS.getOrDefault(code, "The server refused the request.");
+        }
+        if ("hello".equals(cmd) && !"name_in_use".equals(code)) {
+            answered = true;
+            release();
         }
         fire();
     }
@@ -406,6 +491,10 @@ public class TourneySvc {
 
     /** Sends {@code cmd} with the fields given as name, value pairs; a null value is left out. */
     public boolean send(String cmd, Object... fields) {
+        return socket.send(cmd, data(fields));
+    }
+
+    private static JsonObject data(Object... fields) {
         var d = new JsonObject();
         for (int i = 0; i + 1 < fields.length; i += 2) {
             Object v = fields[i + 1];
@@ -414,7 +503,7 @@ public class TourneySvc {
             else if (v instanceof Boolean) d.addProperty((String) fields[i], (Boolean) v);
             else if (v != null) d.addProperty((String) fields[i], v.toString());
         }
-        return socket.send(cmd, d);
+        return d;
     }
 
     /** The events, by {@code sort} ("players" or "date"): the public ones, or with {@code query} those whose host's or a
@@ -425,37 +514,121 @@ public class TourneySvc {
         send("events/list", "sort", sort, "q", listQuery);
     }
 
-    /** Sends a press's {@code cmd} as {@link #send} does; one that cannot be sent makes the status "Not connected.". */
+    /** Sends a press's {@code cmd}, with fields as {@link #send} takes them. */
     public boolean press(String cmd, Object... fields) {
-        return sent(send(cmd, fields));
+        return press(cmd, data(fields), () -> press(cmd, fields));
     }
 
-    /** {@code ok}; false makes the status "Not connected.". */
-    private boolean sent(boolean ok) {
-        if (!ok) {
-            status = NOT_CONNECTED;
-            fire();
+    /** Sends a press once the server has answered hello; false for one made before that. It waits for the answer up to
+     *  {@link #WAIT_MS}, the last one made alone, and {@code again} makes it then; with the player logged out none waits. */
+    private synchronized boolean press(String cmd, JsonObject d, Runnable again) {
+        if ((answered || !socket.isConnected()) && socket.send(cmd, d)) return true;
+        boolean in = loggedIn.getAsBoolean();
+        waiting = in ? again : null;
+        waitsTill = mono.getAsLong() + WAIT_MS;
+        status = in ? WAITING : NOT_CONNECTED;
+        fire();
+        return false;
+    }
+
+    /** Drops the press that has waited its time. */
+    private synchronized void drop() {
+        if (waiting == null || mono.getAsLong() < waitsTill) return;
+        waiting = null;
+        status = NOT_CONNECTED;
+        fire();
+    }
+
+    /** The server answered hello: the press that waits is made again. */
+    private void release() {
+        Runnable again;
+        synchronized (this) {
+            drop();
+            again = waiting;
+            waiting = null;
         }
-        return ok;
+        if (again == null) return;
+        status = "";
+        again.run();
     }
 
     /** The private event with {@code code}: found by it, signed up for with it, then shown. */
     public void joinPrivate(String code) {
         shownCode = code.trim();
-        joining = sent(send("events/code", "code", shownCode));
+        joining = press("events/code", data("code", shownCode), () -> joinPrivate(code));
     }
 
     /** The panel shows event {@code eid} (null: none), found by {@code code} when private and not one's own. */
-    public void show(String eid, String code) {
+    public synchronized void show(String eid, String code) {
         if (!Objects.equals(eid, shown)) {
+            if (shown != null) {
+                roster(shown).clear();
+                stale(shown);
+            }
             view = null;
             status = "";
             shownCode = code;
         }
         else if (code != null) shownCode = code;
         shown = eid;
-        if (eid != null) send("event/view", "eid", eid, "code", shownCode);
+        if (eid != null) ask(eid);
+        else unwatch();
         fire();
+    }
+
+    /** Whether the shown event's page can be seen: once it can, the event is asked for again. */
+    public synchronized void onScreen(boolean on) {
+        if (on == onScreen) return;
+        onScreen = on;
+        if (shown == null) return;
+        if (on) ask(shown);
+        else {
+            unwatch();
+            stale(shown);
+        }
+    }
+
+    /** Asks for event {@code eid}: the shown one with its code, and with {@code watch} while its page can be seen. */
+    private synchronized void ask(String eid) {
+        boolean page = eid.equals(shown), watch = page && onScreen;
+        if (page) askAt = 0;
+        if (send("event/view", "eid", eid, "code", page ? shownCode : null, "watch", watch ? true : null)) watched |= watch;
+    }
+
+    /** Event {@code eid} started or closed: a player {@code in} it asks for it at once, anyone else's page on screen up to
+     *  10 s later. */
+    private synchronized void turned(String eid, boolean in) {
+        if (in) refresh(eid);
+        else {
+            if (askAt == 0 && onScreen && eid.equals(shown)) askAt = tfs.now.getAsLong() + (long) (tfs.rnd.getAsDouble() * 10_000);
+            fire();
+        }
+    }
+
+    /** Each game tick: the press that has waited its time is dropped; the ask that waits, once it is time, unless the page
+     *  already shows the event closed. */
+    public synchronized void tick() {
+        drop();
+        if (askAt == 0 || tfs.now.getAsLong() < askAt) return;
+        askAt = 0;
+        if (!CLOSED.contains(optString(optObject(view, "card"), "status"))) ask(shown);
+    }
+
+    /** Asks for the shown event again: some of what its page is sent was missed. */
+    private void again(String eid) {
+        if (onScreen && eid.equals(shown)) ask(eid);
+    }
+
+    /** No page can be seen: no ask waits, and the socket that was told of one is told so, once. */
+    private void unwatch() {
+        askAt = 0;
+        if (watched) send("event/unwatch");
+        watched = false;
+    }
+
+    /** Drops event {@code eid}'s round, unless it is the player's event or the one they host. */
+    private void stale(String eid) {
+        if (!eid.equals(registered) && !eid.equals(optString(optObject(hosted, "card"), "eid"))) kept.remove("tournament/round#" + eid);
     }
 
     /** The region is {@code stored}, whatever its case, NA East for none or one not listed; each pick is saved with
@@ -476,13 +649,66 @@ public class TourneySvc {
         saveRegion.accept(r);
     }
 
+    /** The player's channel is {@code stored}, none when it is not one; each change is saved with {@code save}, "" for
+     *  none. */
+    public void streamStore(String stored, Consumer<String> save) {
+        stream = Stream.read(stored);
+        saveStream = save;
+    }
+
+    /** The player's channel, sent with each event they host or sign up for; null for none. */
+    public Stream stream() {
+        return stream;
+    }
+
+    public void stream(Stream s) {
+        stream = s;
+        saveStream.accept(s == null ? "" : s.text());
+    }
+
+    /** Event {@code eid}, which the player is in or hosts, shows the player's channel as it is now. */
+    public void sendStream(String eid) {
+        press("event/stream", "eid", eid, "stream", channel());
+    }
+
+    private JsonObject channel() {
+        var s = stream;
+        return s == null ? null : s.json();
+    }
+
+    /** Asks for the kit list, once on a socket, until it has come; it is kept while the client runs. */
+    public void askKits() {
+        if (helloed && kits.isEmpty() && kitsAsked.compareAndSet(false, true) && !send("kits/get")) kitsAsked.set(false);
+    }
+
+    /** The time in ms: the server's, counted on from the last hello that named it, else the PC's. */
+    public long nowMs() {
+        return clock.getAsLong();
+    }
+
+    /** The events with reminders that are still to start: the one the player is in, the one they host and Toyco's; none
+     *  while not connected. */
+    public List<Upcoming> upcoming() {
+        List<Upcoming> out = new ArrayList<>();
+        if (!helloed) return out;
+        String in = registered, mine = optString(optObject(hosted, "card"), "eid", null);
+        var eids = new LinkedHashSet<>(Arrays.asList(in, mine));
+        eids.addAll(toyco.keySet());
+        for (String e : eids) {
+            var c = e == null ? null : toyco.getOrDefault(e, cards.get(e));
+            if (c != null && "open".equals(optString(c, "status", "open")))
+                out.add(new Upcoming(e, optString(c, "title"), optLong(c, "start_at", 0), e.equals(in), e.equals(mine)));
+        }
+        return out;
+    }
+
     public void register(String eid, boolean replace) {
         register(eid, replace, eid.equals(shown) ? shownCode : null);
     }
 
     /** Signs up for {@code eid} with private code {@code code}, null for none. */
     public void register(String eid, boolean replace, String code) {
-        pend("event/register", "eid", eid, "code", code, "replace", replace, "region", region);
+        pend("event/register", "eid", eid, "code", code, "replace", replace, "region", region, "stream", channel());
     }
 
     public void unregister(String eid) {
@@ -491,21 +717,16 @@ public class TourneySvc {
 
     /** Hosts an event with the Host form's fields. */
     public void create(JsonObject form) {
+        if (stream != null) form.add("stream", channel());
         pendingCmd = "host/create";
         pendingData = form;
-        if (!sent(socket.send("host/create", form))) pendingCmd = null;
+        if (!press("host/create", form, () -> create(form))) pendingCmd = null;
     }
 
     private void pend(String cmd, Object... fields) {
-        var d = new JsonObject();
         pendingCmd = cmd;
-        pendingData = d;
-        for (int i = 0; i + 1 < fields.length; i += 2) {
-            Object v = fields[i + 1];
-            if (v instanceof Boolean) d.addProperty((String) fields[i], (Boolean) v);
-            else if (v != null) d.addProperty((String) fields[i], v.toString());
-        }
-        if (!sent(socket.send(cmd, d))) pendingCmd = null;
+        pendingData = data(fields);
+        if (!press(cmd, pendingData, () -> pend(cmd, fields))) pendingCmd = null;
     }
 
     /** A box at the top of the game view with {@code lines} as they are when it shows; none drops it. */
@@ -519,7 +740,7 @@ public class TourneySvc {
 
     /** Asks for {@code eid}'s view again when the panel shows it or the player is registered in it. */
     private void refresh(String eid) {
-        if (eid.equals(shown) || eid.equals(registered)) send("event/view", "eid", eid, "code", eid.equals(shown) ? shownCode : null);
+        if (eid.equals(shown) || eid.equals(registered)) ask(eid);
         fire();
     }
 
@@ -582,6 +803,11 @@ public class TourneySvc {
         return shown;
     }
 
+    /** Event {@code eid}'s players, as far as the server sent them. */
+    public Roster roster(String eid) {
+        return rosters.computeIfAbsent(eid, e -> new Roster());
+    }
+
     /** The hosted event's host view; null for none. */
     public JsonObject hosted() {
         return hosted;
@@ -616,8 +842,9 @@ public class TourneySvc {
     }
 
     /** On the client thread: each arena item not yet looked up is, with {@code look} (its id and the arena's quantity);
-     *  the panel draws again when any was. */
+     *  the panel draws again when any was. The list is asked for once the event shown or the registered one has a kit. */
     public void lookUp(BiFunction<Integer, Integer, ArenaItem> look) {
+        if (kitOf(shown) != null || kitOf(registered) != null) askKits();
         var list = arenaList;
         if (arena.size() >= list.size()) return;
         boolean any = false;
@@ -675,6 +902,7 @@ public class TourneySvc {
         var c = card.getAsJsonObject();
         String eid = optString(c, "eid");
         cards.put(eid, c);
+        toyco.replace(eid, c);
         var kit = GearSet.fromJson(c.get("kit"));
         if (kit == null) eventKits.remove(eid);
         else eventKits.put(eid, kit);

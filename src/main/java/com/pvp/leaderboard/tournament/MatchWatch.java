@@ -2,6 +2,7 @@ package com.pvp.leaderboard.tournament;
 
 import com.google.gson.*;
 import com.pvp.leaderboard.*;
+import com.pvp.leaderboard.config.*;
 import com.pvp.leaderboard.game.*;
 import com.pvp.leaderboard.perf.*;
 import com.pvp.leaderboard.util.*;
@@ -85,7 +86,7 @@ public final class MatchWatch implements FightMonitor.PerfSink {
     public Map<String, String> finish(String opp, String result, String style) {
         boolean ours = watching(opp);
         var before = ours ? perf.last() : null;
-        var stats = perf.finish(opp, result, style);
+        var stats = perf.finish(opp, result, style(style));
         if (ours) report("tie".equals(result) ? "draw" : result, stats, before, null);
         return stats;
     }
@@ -98,12 +99,17 @@ public final class MatchWatch implements FightMonitor.PerfSink {
         return perf.ended(opp, ours, tick);
     }
 
-    public void died() {
-        perf.died();
+    public void died(String style) {
+        perf.died(style(style));
     }
 
     public void energy(int value) {
         perf.energy(value);
+    }
+
+    /** The style a fight is kept with: the event's while the player is in a running one, else {@code own}. */
+    private String style(String own) {
+        return svc.running(svc.registered()) ? StreakBucket.EVENT.bucketKey : own;
     }
 
     private boolean watching(String opp) {
@@ -145,7 +151,7 @@ public final class MatchWatch implements FightMonitor.PerfSink {
     /** The open fight ends as {@code forfeit}: the tracker closes it with {@code result}. */
     private void forfeit(String result, String forfeit) {
         var before = perf.last();
-        report(result, name == null ? null : perf.finish(name, result, null), before, forfeit);
+        report(result, name == null ? null : perf.finish(name, result, style(null)), before, forfeit);
     }
 
     // ---------------------------------------------------------------- game events

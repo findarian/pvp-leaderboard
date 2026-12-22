@@ -114,6 +114,148 @@ public interface PvPLeaderboardConfig extends Config {
 		return true;
 	}
 
+	@ConfigItem(
+		keyName = "showTfsGpText",
+		name = "Show +GP text",
+		description = "Show +GP text above your head when you or a teammate gains gp in a Team From Scratch event",
+		section = tournamentGearSection,
+		position = 3
+	)
+	default boolean showTfsGpText() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "showTournamentReminders",
+		name = "Show event reminders",
+		description = "A box and a chat line 15 and 5 minutes before your events and Toyco's weekly ones start; it waits until you are out of combat",
+		section = tournamentGearSection,
+		position = 4
+	)
+	default boolean showTournamentReminders() {
+		return true;
+	}
+
+	// ==================== Kill Streak Box ====================
+
+	@ConfigSection(
+		name = "Kill Streak Box",
+		description = "A movable counter of your current kill streak in the style you are fighting in",
+		position = 3
+	)
+	String killStreakSection = "killStreak";
+
+	@ConfigItem(
+		keyName = "showKillStreakBox",
+		name = "Always show kill streak box",
+		description = "Show the movable counter '<style> Current Kill Streak: N' everywhere (Alt+drag to move it). "
+			+ "Off: it only appears inside the FFA portal, while the option below is on.",
+		section = killStreakSection
+	)
+	default boolean showKillStreakBox() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxInFfaPortal",
+		name = "Show in the FFA portal",
+		description = "Show the box while you are inside the Clan Wars FFA portal, even with 'Always show' off",
+		section = killStreakSection,
+		position = 1
+	)
+	default boolean killStreakBoxInFfaPortal() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxHideOutOfCombat",
+		name = "Hide when out of combat",
+		description = "When enabled, the box disappears after not being in combat",
+		section = killStreakSection,
+		position = 2
+	)
+	default boolean killStreakBoxHideOutOfCombat() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxHideAfterMinutes",
+		name = "Hide after (minutes)",
+		description = "Minutes out of combat before the box disappears (1-360)",
+		section = killStreakSection,
+		position = 3
+	)
+	@Range(min = 1, max = 360)
+	default int killStreakBoxHideAfterMinutes() {
+		return 15;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxAutoSwitch",
+		name = "Auto-switch style",
+		description = "Follow the style of your last fight (NH, Veng, Multi or DMM), and Tournament while you are in a running event. Off: always show the style picked below.",
+		section = killStreakSection,
+		position = 4
+	)
+	default boolean killStreakBoxAutoSwitch() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxBucket",
+		name = "Style",
+		description = "The style the box shows while auto-switch is off",
+		section = killStreakSection,
+		position = 5
+	)
+	default StreakBucket killStreakBoxBucket() {
+		return StreakBucket.NH;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxShowLongest",
+		name = "Show longest streak",
+		description = "Add a line with your longest kill streak in that style",
+		section = killStreakSection,
+		position = 6
+	)
+	default boolean killStreakBoxShowLongest() {
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxShowWinLoss",
+		name = "Show win / loss",
+		description = "Add a line with your wins and losses in that style",
+		section = killStreakSection,
+		position = 7
+	)
+	default boolean killStreakBoxShowWinLoss() {
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxTextSize",
+		name = "Text size",
+		description = "Small, Medium or Large text in the box",
+		section = killStreakSection,
+		position = 9
+	)
+	default TextSize killStreakBoxTextSize() {
+		return TextSize.SMALL;
+	}
+
+	@ConfigItem(
+		keyName = "killStreakBoxSize",
+		name = "Box size",
+		description = "Compact: a tighter frame and shorter lines",
+		section = killStreakSection,
+		position = 10
+	)
+	default BoxSize killStreakBoxSize() {
+		return BoxSize.NORMAL;
+	}
+
 	// ==================== Fight Box ====================
 
 	@ConfigSection(
