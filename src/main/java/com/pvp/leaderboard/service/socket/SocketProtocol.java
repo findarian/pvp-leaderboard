@@ -7,8 +7,8 @@ import java.util.*;
 public final class SocketProtocol {
     public static final Set<String> ALLOWED_OUTGOING = Set.of(
         "hello", "events/list", "events/code", "kits/get",
-        "host/create", "host/mine", "host/cancel", "host/start_now", "host/end", "host/remove", "host/move",
-        "host/decide", "host/paid",
+        "host/create", "host/mine", "host/cancel", "host/start_now", "host/end", "host/remove", "host/ban", "host/unban",
+        "host/move", "host/decide", "host/paid",
         "event/register", "event/unregister", "event/view",
         "tournament/result", "tournament/no_show", "tournament/here", "tournament/in_combat",
         "tournament/forfeit",
