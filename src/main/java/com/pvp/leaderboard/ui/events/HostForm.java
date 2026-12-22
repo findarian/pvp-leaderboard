@@ -93,9 +93,14 @@ class HostForm extends JPanel {
     static JPanel line(String label, JComponent c) {
         var line = new JPanel(new BorderLayout(4, 0));
         line.setOpaque(false);
-        JLabel l = Ui.left(Ui.label(null, label, Font.PLAIN, EventsPanel.LINE_PT, Color.WHITE));
-        var size = l.getPreferredSize();
-        l.setPreferredSize(new Dimension(Math.max((EventsPanel.WIDTH - 4) / 2, size.width), size.height));
+        JLabel l = Ui.font(new JLabel(label) {
+            public Dimension getPreferredSize() {
+                var size = super.getPreferredSize();
+                size.width = Math.max((EventsPanel.WIDTH - 4) / 2, size.width);
+                return size;
+            }
+        }, Font.PLAIN, EventsPanel.LINE_PT);
+        l.setForeground(Color.WHITE);
         line.add(l, BorderLayout.WEST);
         line.add(control(c), BorderLayout.CENTER);
         return line;
